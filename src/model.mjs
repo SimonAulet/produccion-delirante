@@ -6,31 +6,164 @@ export function numeric(text) {
   if (!Number.isFinite(n)) throw new Error('La cantidad es demasiado grande.');
   return n;
 }
-export function validate(s) {
-  if (!s || !Array.isArray(s.destinations) || !Array.isArray(s.products) || !Array.isArray(s.origins)) throw new Error('El archivo no es un respaldo válido de esta app.');
-  if (!s.origins.length || !s.products.length || s.origins.length > 100 || s.products.length > 500 || s.destinations.length > 100) throw new Error('La cantidad de productos, orígenes o destinos no es válida.');
-  const names = (a, label) => { if(a.some(n => typeof n !== 'string' || !n.trim() || n.length > 100) || new Set(a.map(n => n.trim().toLowerCase())).size !== a.length) throw new Error(`${label}: usá nombres únicos de hasta 100 caracteres.`); };
-  const positive = n => typeof n === 'number' && Number.isFinite(n) && n >= 0;
-  names(s.destinations, 'Destinos'); names(s.origins.map(o => o.name), 'Orígenes'); names(s.products.map(p => p.name), 'Productos');
-  s.origins.forEach(o => { if(!positive(o.loss) || o.loss >= 1 || !positive(o.batch) || o.batch === 0) throw new Error(`${o.name}: la merma debe ser menor al 100 % y la carga mayor que cero.`); });
-  s.products.forEach(p => {
-    if(!positive(p.stock) || !positive(p.target) || !Array.isArray(p.orders) || p.orders.length !== s.destinations.length || !p.orders.every(positive)) throw new Error(`${p.name}: revisá stock y pedidos.`);
-    if(!Array.isArray(p.recipe) || p.recipe.length !== s.origins.length || !p.recipe.every(positive) || Math.abs(p.recipe.reduce((a,b)=>a+b,0)-1)>1e-8) throw new Error(`${p.name}: la receta debe sumar 100 %.`);
+
+const nonnegative = n => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+const validName = name => typeof name === 'string' && !!name.trim() && name.length <= 100;
+const nameKey = name => name.trim().toLowerCase();
+const validTotal = shares => Math.abs(shares.reduce((sum, share) => sum + share, 0) - 1) <= 1e-8;
+
+function validateNames(names, label) {
+  if (!names.every(validName) || new Set(names.map(nameKey)).size !== names.length) {
+    throw new Error(`${label}: usá nombres únicos de hasta 100 caracteres.`);
+  }
+}
+
+function validateCoffee(coffee) {
+  if (!nonnegative(coffee.loss) || coffee.loss >= 1 || !nonnegative(coffee.batch) || coffee.batch === 0) {
+    throw new Error(`${coffee.name}: la merma debe ser menor al 100 % y la carga mayor que cero.`);
+  }
+}
+
+function migrateRecipes(products, origins) {
+  return products.map(({recipe, ...product}) => {
+    if (!Array.isArray(recipe) || recipe.length !== origins.length || !recipe.every(nonnegative) || !validTotal(recipe)) {
+      throw new Error(`${product.name}: la receta debe sumar 100 %.`);
+    }
+    const components = origins.flatMap(({id}, index) => recipe[index] ? [{coffeeId: id, share: recipe[index]}] : []);
+    const coffee = origins.find(origin => origin.name === product.name);
+    if (components.length === 1 && components[0].coffeeId === coffee?.id && components[0].share === 1) {
+      return {...product, coffeeId: coffee.id};
+    }
+    return {...product, components};
   });
-  const {sourceDate, destinations, origins, products} = s;
+}
+
+export function validate(s) {
+  if (!s || !Array.isArray(s.destinations) || !Array.isArray(s.products) || !Array.isArray(s.origins)) {
+    throw new Error('El archivo no es un respaldo válido de esta app.');
+  }
+  if (s.origins.length > 100 || s.products.length > 500 || s.destinations.length > 100) {
+    throw new Error('La cantidad de productos, cafés o destinos supera el máximo.');
+  }
+  const {sourceDate, destinations} = s;
+  validateNames(destinations, 'Destinos');
+  validateNames(s.origins.map(o => o?.name), 'Cafés');
+  validateNames(s.products.map(p => p?.name), 'Productos');
+  const legacy = s.origins.length > 0 && s.origins.every(o => o.id === undefined);
+  const coffeeById = new Map();
+  const origins = s.origins.map(({id, name, loss, batch}, index) => {
+    const coffee = {id: legacy ? index + 1 : id, name, loss, batch};
+    validateCoffee(coffee);
+    if (!Number.isSafeInteger(coffee.id) || coffee.id <= 0 || coffeeById.has(coffee.id)) {
+      throw new Error('El listado de cafés contiene referencias inválidas.');
+    }
+    coffeeById.set(coffee.id, coffee);
+    return coffee;
+  });
+  const directCoffees = new Set();
+  const catalog = legacy ? migrateRecipes(s.products, origins) : s.products;
+  const products = catalog.map(({name, stock, target, orders, coffeeId, components}) => {
+    if (!nonnegative(stock) || !nonnegative(target) || !Array.isArray(orders) || orders.length !== destinations.length || !orders.every(nonnegative)) {
+      throw new Error(`${name}: revisá stock y pedidos.`);
+    }
+    const orderData = {name, stock, target, orders};
+    if (coffeeId !== undefined) {
+      if (coffeeById.get(coffeeId)?.name !== name || directCoffees.has(coffeeId) || components !== undefined) {
+        throw new Error(`${name}: revisá la referencia al café.`);
+      }
+      directCoffees.add(coffeeId);
+      return {...orderData, coffeeId};
+    }
+    const usedCoffees = new Set();
+    if (!Array.isArray(components) || !components.length || components.length > origins.length) {
+      throw new Error(`${name}: agregá cafés a la receta.`);
+    }
+    const recipe = components.map(component => {
+      const {coffeeId, share} = component ?? {};
+      if (!coffeeById.has(coffeeId) || usedCoffees.has(coffeeId)) {
+        throw new Error(`${name}: elegí cafés distintos que estén en el listado.`);
+      }
+      if (!nonnegative(share) || share === 0) {
+        throw new Error(`${name}: cada café de la receta debe tener un porcentaje mayor que cero.`);
+      }
+      usedCoffees.add(coffeeId);
+      return {coffeeId, share};
+    });
+    if (!validTotal(recipe.map(component => component.share))) {
+      throw new Error(`${name}: la receta debe sumar 100 %.`);
+    }
+    return {...orderData, components: recipe};
+  });
   return {sourceDate, destinations, origins, products};
 }
+
+export function orderBalances(s) {
+  return s.products.map(p => {
+    const orders = p.orders.reduce((sum, order) => sum + order, 0);
+    const balance = orders + p.target - p.stock;
+    if (!Number.isFinite(balance)) throw new Error('Las cantidades superan el rango de cálculo.');
+    return {orders, need: Math.max(0, balance), surplus: Math.max(0, -balance)};
+  });
+}
+
 export function calculate(s) {
-  const products = s.products.map(p => {
-    const orders = p.orders.reduce((a,b)=>a+b,0), balance = orders + p.target - p.stock;
-    return { orders, need: Math.max(0,balance), surplus: Math.max(0,-balance) };
+  const products = orderBalances(s);
+  const roastedByCoffee = new Map(s.origins.map(({id}) => [id, 0]));
+  s.products.forEach((product, index) => {
+    const need = products[index].need;
+    const recipe = product.components ?? [{coffeeId: product.coffeeId, share: 1}];
+    for (const {coffeeId, share} of recipe) {
+      roastedByCoffee.set(coffeeId, roastedByCoffee.get(coffeeId) + need * share);
+    }
   });
-  const origins = s.origins.map((o,j) => {
-    const roasted = products.reduce((sum,p,i)=>sum+p.need*s.products[i].recipe[j],0);
-    const green = roasted/(1-o.loss);
-    return {roasted,green,batches:green/o.batch};
+  const origins = s.origins.map(o => {
+    const roasted = roastedByCoffee.get(o.id);
+    const green = roasted / (1 - o.loss);
+    return {roasted, green, batches: green / o.batch};
   });
-  const totals = {orders:products.reduce((a,p)=>a+p.orders,0), roasted:origins.reduce((a,o)=>a+o.roasted,0),green:origins.reduce((a,o)=>a+o.green,0)};
-  if (![...Object.values(totals),...origins.flatMap(o=>Object.values(o))].every(Number.isFinite)) throw new Error('Las cantidades superan el rango de cálculo.');
-  return {products,origins,totals};
+  const totals = {
+    orders: products.reduce((sum, p) => sum + p.orders, 0),
+    roasted: origins.reduce((sum, o) => sum + o.roasted, 0),
+    green: origins.reduce((sum, o) => sum + o.green, 0),
+  };
+  if (![...Object.values(totals), ...origins.flatMap(Object.values)].every(Number.isFinite)) {
+    throw new Error('Las cantidades superan el rango de cálculo.');
+  }
+  return {products, origins, totals};
+}
+
+export function generateRoast(planning) {
+  const {origins, totals} = calculate(planning);
+  return {
+    calculatedAt: new Date().toISOString(),
+    stale: false,
+    totals,
+    coffees: origins.map((result, index) => {
+      const {name, loss, batch} = planning.origins[index];
+      return {name, loss, batch, ...result};
+    }),
+  };
+}
+
+export function restorePlanning(data) {
+  const planning = validate(data);
+  if (!Object.hasOwn(data, 'roast')) return {planning, roast: generateRoast(planning)};
+
+  const {roast} = data;
+  if (!roast || typeof roast.stale !== 'boolean' || typeof roast.calculatedAt !== 'string' ||
+      !Number.isFinite(Date.parse(roast.calculatedAt)) || !Array.isArray(roast.coffees) ||
+      roast.coffees.length > 100 || !['orders', 'roasted', 'green'].every(field => nonnegative(roast.totals?.[field]))) {
+    throw new Error('El plan de tueste del respaldo no es válido.');
+  }
+  const coffees = roast.coffees.map(coffee => {
+    if (!validName(coffee?.name) || !['roasted', 'green', 'batches'].every(field => nonnegative(coffee[field]))) {
+      throw new Error('El plan de tueste del respaldo no es válido.');
+    }
+    validateCoffee(coffee);
+    const {name, loss, batch, roasted, green, batches} = coffee;
+    return {name, loss, batch, roasted, green, batches};
+  });
+  const {calculatedAt, stale, totals: {orders, roasted, green}} = roast;
+  orderBalances(planning);
+  return {planning, roast: {calculatedAt, stale, totals: {orders, roasted, green}, coffees}};
 }
