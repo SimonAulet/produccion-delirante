@@ -1,0 +1,304 @@
+{
+  "sourceDate": "2026-11-20",
+  "destinations": [
+    "Mayoristas",
+    "Juncal",
+    "Cipolletti"
+  ],
+  "origins": [
+    {
+      "name": "Brasil Bob-O-Link",
+      "loss": 0.14,
+      "batch": 12.0
+    },
+    {
+      "name": "Perú Caturra",
+      "loss": 0.15,
+      "batch": 12.0
+    },
+    {
+      "name": "Salvador BL",
+      "loss": 0.15,
+      "batch": 10.0
+    },
+    {
+      "name": "Colombia Tabi",
+      "loss": 0.12,
+      "batch": 11.0
+    },
+    {
+      "name": "Bolivia",
+      "loss": 0.12,
+      "batch": 11.0
+    },
+    {
+      "name": "Colombia Rosado",
+      "loss": 0.15,
+      "batch": 11.0
+    },
+    {
+      "name": "Colombia Decaf",
+      "loss": 0.15,
+      "batch": 11.0
+    },
+    {
+      "name": "Brasil BOA",
+      "loss": 0.12,
+      "batch": 11.0
+    },
+    {
+      "name": "Peru Microlote",
+      "loss": 0.12,
+      "batch": 11.0
+    },
+    {
+      "name": "Colombia SG",
+      "loss": 0.15,
+      "batch": 11.0
+    }
+  ],
+  "products": [
+    {
+      "name": "Blend Delirante",
+      "recipe": [
+        0.5,
+        0.4,
+        0.1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "stock": 0,
+      "target": 40.0,
+      "orders": [
+        0,
+        18.0,
+        0
+      ]
+    },
+    {
+      "name": "Brasil Bob-O-Link",
+      "recipe": [
+        1.0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "stock": 5.9,
+      "target": 0,
+      "orders": [
+        24,
+        12.0,
+        15.0
+      ]
+    },
+    {
+      "name": "Perú Caturra",
+      "recipe": [
+        0,
+        1.0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "stock": 2.0,
+      "target": 0,
+      "orders": [
+        0,
+        0,
+        6.0
+      ]
+    },
+    {
+      "name": "Salvador BL",
+      "recipe": [
+        0,
+        0,
+        1.0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "stock": 0,
+      "target": 0,
+      "orders": [
+        0,
+        0,
+        6.0
+      ]
+    },
+    {
+      "name": "Colombia Tabi",
+      "recipe": [
+        0,
+        0,
+        0,
+        1.0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "stock": 3.8,
+      "target": 0,
+      "orders": [
+        0,
+        6.0,
+        3.0
+      ]
+    },
+    {
+      "name": "Bolivia",
+      "recipe": [
+        0,
+        0,
+        0,
+        0,
+        1.0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "stock": 0,
+      "target": 0,
+      "orders": [
+        0,
+        3.0,
+        0
+      ]
+    },
+    {
+      "name": "Colombia Rosado",
+      "recipe": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        1.0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "stock": 0,
+      "target": 0,
+      "orders": [
+        0,
+        6.0,
+        3.0
+      ]
+    },
+    {
+      "name": "Colombia Decaf",
+      "recipe": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1.0,
+        0,
+        0,
+        0
+      ],
+      "stock": 0,
+      "target": 0,
+      "orders": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Brasil BOA",
+      "recipe": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1.0,
+        0,
+        0
+      ],
+      "stock": 0,
+      "target": 0,
+      "orders": [
+        0,
+        6.0,
+        3.0
+      ]
+    },
+    {
+      "name": "Peru Microlote",
+      "recipe": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "stock": 15.4,
+      "target": 0,
+      "orders": [
+        0,
+        9.0,
+        0
+      ]
+    },
+    {
+      "name": "Colombia SG",
+      "recipe": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1.0
+      ],
+      "stock": 0,
+      "target": 0,
+      "orders": [
+        0,
+        0,
+        0
+      ]
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {validate,calculate,numeric} from './src/model.mjs';
+const seed=JSON.parse(fs.readFileSync(new URL('./src/seed.json',import.meta.url)));
+validate(seed); const c=calculate(seed);
+const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} != ${b}`);
+close(c.totals.orders,120);close(c.totals.roasted,139.3);close(c.totals.green,162.178833478);
+close(c.products[9].surplus,6.4);close(c.products[9].need,0);
+close(c.origins[0].roasted,74.1);close(c.origins[1].roasted,27.2);close(c.origins[2].roasted,11.8);
+const added=structuredClone(seed);added.products[1].orders[0]+=10;
+close(calculate(added).origins[0].roasted,84.1);close(calculate(added).origins[0].green-c.origins[0].green,10/.86);
+const covered=structuredClone(seed);covered.products.forEach(p=>p.stock=1000);close(calculate(covered).totals.green,0);
+const invalid=structuredClone(seed);invalid.products[0].recipe[0]=.6;assert.throws(()=>validate(invalid),/100/);
+const bad=structuredClone(seed);bad.origins[0].loss=1;assert.throws(()=>validate(bad));bad.origins[0].loss=.1;bad.origins[0].batch=0;assert.throws(()=>validate(bad));
+assert.equal(numeric('15,4'),15.4);assert.equal(numeric(''),0);assert.throws(()=>numeric('-2'));assert.throws(()=>numeric('1.000,5'));
+assert.deepEqual(validate(JSON.parse(JSON.stringify(seed))),seed);
+console.log('OK: datos de la planilla, excedentes, demanda adicional, stock suficiente, validaciones y respaldo.');

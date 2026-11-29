@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>produccion-delirante</title><meta name="description" content="Pedidos, stock y cálculo de tueste de Café Delirante."><link rel="stylesheet" href="style.css"></head>
+<body>
+<header class="top"><a class="brand" href="#pedidos"><span class="mark">d.</span><span>CAFÉ DELIRANTE<small>Producción</small></span></a><div class="storage"><span id="saved" role="status">Cargando datos…</span><small id="storage-hint">Guardado en este navegador</small></div><div class="backup"><button id="export">Exportar respaldo</button><button id="import">Importar</button><input id="file" type="file" accept="application/json,.json" hidden></div></header>
+<main><div class="intro"><div><h1>Producción Delirante</h1><p>Cargá las cantidades. Revisá cuánto hace falta producir.</p></div><div class="source">Datos iniciales de la planilla<strong>20 nov 2026</strong></div></div>
+<nav aria-label="Secciones"><button data-tab="pedidos" class="active">Pedidos</button><button data-tab="tueste">Tueste</button><button data-tab="config">Configuración</button><span>Cálculo automático · kg</span></nav>
+<div id="notice" role="alert" hidden></div><section id="content" aria-live="off"></section>
+<footer><span>Una planificación · Stock manual · Sin sincronización entre dispositivos</span></footer></main>
+<dialog id="destination-dialog"><form method="dialog" id="destination-form"><h2>Agregar destino</h2><label>Nombre del destino<input id="destination-name" maxlength="100" required autocomplete="off"></label><p id="destination-error" role="alert"></p><div class="actions"><button type="button" id="cancel-destination">Cancelar</button><button class="primary" type="submit">Agregar</button></div></form></dialog>
+<script type="module" src="app.mjs"></script></body></html>

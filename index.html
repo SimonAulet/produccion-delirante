@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>produccion-delirante</title><meta name="description" content="Pedidos, stock y cálculo de tueste de Café Delirante."><style>
+:root{font-family:Inter,Arial,sans-serif;color:#182d42;background:#f3f6f8;font-size:16px;font-synthesis:none;--ink:#182d42;--accent:#b54120;--line:#dbe2e8}*{box-sizing:border-box}body{margin:0}button,input{font:inherit}button{cursor:pointer;border:1px solid #c8d2dc;border-radius:7px;background:white;color:var(--ink);padding:10px 14px;font-size:.875rem;font-weight:600}button:hover{background:#edf2f6}button:focus-visible,a:focus-visible{outline:3px solid #dc6c42;outline-offset:3px}button:disabled{opacity:.5;cursor:not-allowed}.primary{background:var(--ink);color:white;border-color:var(--ink)}.primary:hover{background:#2c4863}.top{display:flex;align-items:center;gap:28px;padding:20px 3.5%;background:white;border-bottom:1px solid var(--line)}.brand{text-decoration:none;color:var(--ink);display:flex;align-items:center;gap:12px;font-weight:800;font-size:.875rem;letter-spacing:.09em}.mark{background:var(--accent);color:white;font-family:Georgia,serif;font-size:2rem;letter-spacing:-.1em;width:46px;height:46px;display:grid;place-items:center;border-radius:10px;padding-right:5px}.brand small{display:block;letter-spacing:0;font-size:.875rem;font-weight:400;margin-top:5px}.storage{margin-left:auto;text-align:right;font-size:.875rem}.storage small{display:block;color:#607386;font-size:.8rem;margin-top:5px}.backup{display:flex;gap:8px}main{max-width:1600px;margin:auto;padding:36px 3.5% 20px}.intro{display:flex;align-items:center;justify-content:space-between;gap:20px}.eyebrow{font-size:.75rem;letter-spacing:.14em;color:var(--accent);font-weight:800;margin:0 0 10px}h1{font-size:2rem;letter-spacing:-.045em;margin:0 0 10px}p{line-height:1.5}.intro p:not(.eyebrow){color:#52677a;margin:0}.source{text-align:right;font-size:.8rem;color:#607386}.source strong{display:block;font-size:1rem;margin-top:6px;color:var(--ink)}nav{display:flex;gap:6px;border-bottom:1px solid #ccd6de;margin-top:32px;margin-bottom:25px}nav button{border:0;border-radius:0;background:transparent;padding:14px 20px;color:#566c80;border-bottom:3px solid transparent}nav button.active{border-color:var(--accent);color:var(--accent)}nav span{margin-left:auto;align-self:center;font-size:.875rem;color:#607386}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:24px}.card{background:white;border:1px solid var(--line);border-radius:10px;padding:18px 22px}.card .label{font-size:.875rem;color:#536b7f}.card strong{display:block;font-size:1.8rem;letter-spacing:-.04em;margin-top:8px}.card small{font-size:.875rem;font-weight:400;color:#607386;margin-left:5px}.card.accent{background:#182d42;color:white;border-color:#182d42}.card.accent .label,.card.accent small{color:#cbd7e1}.panel{background:white;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:24px}.panel-head{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:22px 24px;border-bottom:1px solid var(--line)}h2{font-size:1.15rem;margin:0 0 6px}h3{font-size:1rem;margin:0} .panel-head p{font-size:.875rem;color:#607386;margin:0}.table-wrap{overflow:auto}table{border-collapse:separate;border-spacing:0;width:100%;text-align:right;font-size:.875rem}th{background:#f1f5f8;color:#526779;font-size:.8rem;font-weight:600;padding:14px 12px;border-bottom:1px solid var(--line);white-space:nowrap}td{border-bottom:1px solid #e9eef2;padding:10px 12px;height:54px;font-variant-numeric:tabular-nums}th:first-child,td:first-child{text-align:left;min-width:200px;position:sticky;left:0;background:white;z-index:1;padding-left:24px}th:first-child{background:#f1f5f8;z-index:2}tr:last-child td{border-bottom:0}tbody tr:hover td{background:#fafcfd}td input{width:100%;min-width:76px;max-width:105px;text-align:right;border:1px solid #d9e2ea;border-radius:5px;background:#fbfcfd;padding:8px 10px;color:var(--ink);font-size:.875rem;font-variant-numeric:tabular-nums}input:focus{outline:2px solid #c55831;outline-offset:0;background:#fff}input[aria-invalid=true]{outline:2px solid #b32c24;background:#fff0ed}.computed{font-weight:700;background:#f7f9fb;min-width:100px}.surplus{color:#35674f}.muted{color:#8795a2}.remove{border:0;background:transparent;padding:3px 5px;color:#788b9b;font-size:1rem;margin-left:5px}.remove:hover{color:#a92b20;background:#fff0ed}.hint{padding:14px 24px;background:#fafcfd;color:#607386;font-size:.8rem;border-top:1px solid var(--line);line-height:1.5}.tag{font-size:.75rem;border-radius:4px;padding:4px 7px;background:#e7eef4;color:#53697e;margin-left:8px;white-space:nowrap}.total td{font-weight:700;border-top:2px solid #cbd5df;background:#f1f5f8!important}.actions{display:flex;gap:8px;align-items:center}.section-note{font-size:.875rem;color:#607386;margin:14px 0 22px}#notice{padding:14px 18px;margin-bottom:20px;border:1px solid #e6b5a6;background:#fff2ec;color:#8a2e18;border-radius:7px;line-height:1.5}.config-toolbar{display:flex;justify-content:space-between;gap:20px;align-items:center;margin-bottom:20px}.config-toolbar p{margin:0;color:#607386;font-size:.875rem}.config-name{max-width:none!important;min-width:180px!important;text-align:left!important}footer{display:flex;justify-content:space-between;gap:16px;font-size:.8rem;color:#607386;padding-top:10px}.print-date{display:none}dialog{border:1px solid var(--line);border-radius:12px;padding:28px;width:420px;max-width:95vw;color:var(--ink)}dialog::backdrop{background:#142d4266}dialog label{display:block;margin-top:22px;font-size:.875rem}dialog input{display:block;width:100%;padding:12px;margin-top:8px;border:1px solid #bdcad5;border-radius:5px}dialog .actions{justify-content:flex-end;margin-top:22px}#destination-error{color:#a22d19;font-size:.875rem}.empty{padding:60px;text-align:center}.recipe-table td input{min-width:65px;max-width:75px}.recipe-table th{white-space:normal;min-width:95px}.recipe-table th:first-child{min-width:230px}.config-note{padding:12px 24px;font-size:.875rem;background:#fff4ee;color:#943d1d}
+@media(max-width:850px){.top{flex-wrap:wrap;gap:16px}.storage{font-size:.8rem}.backup{width:100%;justify-content:flex-end}main{padding-top:24px}.intro{align-items:flex-start}.source{display:none}h1{font-size:1.6rem}nav span{display:none}nav button{padding:14px 12px;flex:1}.cards{gap:8px}.card{padding:14px}.card strong{font-size:1.45rem}.panel-head{padding:18px;align-items:flex-start}.panel-head .actions{flex-wrap:wrap;justify-content:flex-end}.config-toolbar{align-items:flex-start}footer{flex-direction:column}.tag{display:none}}
+@media print{@page{size:landscape;margin:12mm}body{background:white;font-size:10pt}.top,nav,.intro,.cards,footer,#notice,.actions,.backup,.config-toolbar,.section-note{display:none!important}main{padding:0;max-width:none}.panel{border:0;border-radius:0}.panel-head{padding:0 0 15px;border:0}.panel-head h2{font-size:18pt}.panel-head p{font-size:10pt}.print-date{display:block!important;font-size:10pt;text-align:right}.table-wrap{overflow:visible}table{font-size:10pt}th,td{padding:8px;height:auto}th:first-child,td:first-child{position:static;min-width:0;padding-left:8px}th{white-space:normal}.hint{background:white;padding:12px 0}thead{display:table-header-group}tr{break-inside:avoid}.panel{overflow:visible}}
+</style></head>
+<body>
+<header class="top"><a class="brand" href="#pedidos"><span class="mark">d.</span><span>CAFÉ DELIRANTE<small>Producción</small></span></a><div class="storage"><span id="saved" role="status">Cargando datos…</span><small id="storage-hint">Guardado en este navegador</small></div><div class="backup"><button id="export">Exportar respaldo</button><button id="import">Importar</button><input id="file" type="file" accept="application/json,.json" hidden></div></header>
+<main><div class="intro"><div><h1>Producción Delirante</h1><p>Cargá las cantidades. Revisá cuánto hace falta producir.</p></div><div class="source">Datos iniciales de la planilla<strong>20 nov 2026</strong></div></div>
+<nav aria-label="Secciones"><button data-tab="pedidos" class="active">Pedidos</button><button data-tab="tueste">Tueste</button><button data-tab="config">Configuración</button><span>Cálculo automático · kg</span></nav>
+<div id="notice" role="alert" hidden></div><section id="content" aria-live="off"></section>
+<footer><span>Una planificación · Stock manual · Sin sincronización entre dispositivos</span></footer></main>
+<dialog id="destination-dialog"><form method="dialog" id="destination-form"><h2>Agregar destino</h2><label>Nombre del destino<input id="destination-name" maxlength="100" required autocomplete="off"></label><p id="destination-error" role="alert"></p><div class="actions"><button type="button" id="cancel-destination">Cancelar</button><button class="primary" type="submit">Agregar</button></div></form></dialog>
+<script type="application/json" id="initial-data">{"sourceDate":"2026-11-20","destinations":["Mayoristas","Juncal","Cipolletti"],"origins":[{"name":"Brasil Bob-O-Link","loss":0.14,"batch":12},{"name":"Perú Caturra","loss":0.15,"batch":12},{"name":"Salvador BL","loss":0.15,"batch":10},{"name":"Colombia Tabi","loss":0.12,"batch":11},{"name":"Bolivia","loss":0.12,"batch":11},{"name":"Colombia Rosado","loss":0.15,"batch":11},{"name":"Colombia Decaf","loss":0.15,"batch":11},{"name":"Brasil BOA","loss":0.12,"batch":11},{"name":"Peru Microlote","loss":0.12,"batch":11},{"name":"Colombia SG","loss":0.15,"batch":11}],"products":[{"name":"Blend Delirante","recipe":[0.5,0.4,0.1,0,0,0,0,0,0,0],"stock":0,"target":40,"orders":[0,18,0]},{"name":"Brasil Bob-O-Link","recipe":[1,0,0,0,0,0,0,0,0,0],"stock":5.9,"target":0,"orders":[24,12,15]},{"name":"Perú Caturra","recipe":[0,1,0,0,0,0,0,0,0,0],"stock":2,"target":0,"orders":[0,0,6]},{"name":"Salvador BL","recipe":[0,0,1,0,0,0,0,0,0,0],"stock":0,"target":0,"orders":[0,0,6]},{"name":"Colombia Tabi","recipe":[0,0,0,1,0,0,0,0,0,0],"stock":3.8,"target":0,"orders":[0,6,3]},{"name":"Bolivia","recipe":[0,0,0,0,1,0,0,0,0,0],"stock":0,"target":0,"orders":[0,3,0]},{"name":"Colombia Rosado","recipe":[0,0,0,0,0,1,0,0,0,0],"stock":0,"target":0,"orders":[0,6,3]},{"name":"Colombia Decaf","recipe":[0,0,0,0,0,0,1,0,0,0],"stock":0,"target":0,"orders":[0,0,0]},{"name":"Brasil BOA","recipe":[0,0,0,0,0,0,0,1,0,0],"stock":0,"target":0,"orders":[0,6,3]},{"name":"Peru Microlote","recipe":[0,0,0,0,0,0,0,0,1,0],"stock":15.4,"target":0,"orders":[0,9,0]},{"name":"Colombia SG","recipe":[0,0,0,0,0,0,0,0,0,1],"stock":0,"target":0,"orders":[0,0,0]}]}</script>
+<script type="module">
+function numeric(text) {
+  const s = String(text).trim();
+  if (!s) return 0;
+  if (!/^\d+(?:[.,]\d+)?$/.test(s)) throw new Error('Ingresá un número positivo o cero, sin separadores de miles.');
+  const n = Number(s.replace(',', '.'));
+  if (!Number.isFinite(n)) throw new Error('La cantidad es demasiado grande.');
+  return n;
+}
+function validate(s) {
+  if (!s || !Array.isArray(s.destinations) || !Array.isArray(s.products) || !Array.isArray(s.origins)) throw new Error('El archivo no es un respaldo válido de esta app.');
+  if (!s.origins.length || !s.products.length || s.origins.length > 100 || s.products.length > 500 || s.destinations.length > 100) throw new Error('La cantidad de productos, orígenes o destinos no es válida.');
+  const names = (a, label) => { if(a.some(n => typeof n !== 'string' || !n.trim() || n.length > 100) || new Set(a.map(n => n.trim().toLowerCase())).size !== a.length) throw new Error(`${label}: usá nombres únicos de hasta 100 caracteres.`); };
+  const positive = n => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+  names(s.destinations, 'Destinos'); names(s.origins.map(o => o.name), 'Orígenes'); names(s.products.map(p => p.name), 'Productos');
+  s.origins.forEach(o => { if(!positive(o.loss) || o.loss >= 1 || !positive(o.batch) || o.batch === 0) throw new Error(`${o.name}: la merma debe ser menor al 100 % y la carga mayor que cero.`); });
+  s.products.forEach(p => {
+    if(!positive(p.stock) || !positive(p.target) || !Array.isArray(p.orders) || p.orders.length !== s.destinations.length || !p.orders.every(positive)) throw new Error(`${p.name}: revisá stock y pedidos.`);
+    if(!Array.isArray(p.recipe) || p.recipe.length !== s.origins.length || !p.recipe.every(positive) || Math.abs(p.recipe.reduce((a,b)=>a+b,0)-1)>1e-8) throw new Error(`${p.name}: la receta debe sumar 100 %.`);
+  });
+  const {sourceDate, destinations, origins, products} = s;
+  return {sourceDate, destinations, origins, products};
+}
+function calculate(s) {
+  const products = s.products.map(p => {
+    const orders = p.orders.reduce((a,b)=>a+b,0), balance = orders + p.target - p.stock;
+    return { orders, need: Math.max(0,balance), surplus: Math.max(0,-balance) };
+  });
+  const origins = s.origins.map((o,j) => {
+    const roasted = products.reduce((sum,p,i)=>sum+p.need*s.products[i].recipe[j],0);
+    const green = roasted/(1-o.loss);
+    return {roasted,green,batches:green/o.batch};
+  });
+  const totals = {orders:products.reduce((a,p)=>a+p.orders,0), roasted:origins.reduce((a,o)=>a+o.roasted,0),green:origins.reduce((a,o)=>a+o.green,0)};
+  if (![...Object.values(totals),...origins.flatMap(o=>Object.values(o))].every(Number.isFinite)) throw new Error('Las cantidades superan el rango de cálculo.');
+  return {products,origins,totals};
+}
+
+const $ = s => document.querySelector(s), key='produccion-delirante';
+const fmt = n => n.toLocaleString('es-AR',{maximumFractionDigits:2});
+const raw = n => n===0?'':Number(n.toPrecision(12)).toLocaleString('es-AR',{useGrouping:false,maximumFractionDigits:12});
+const esc = x => String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let state, draft, tab='pedidos', dirty=false, calculatedAt=new Date();
+function notice(msg='') { $('#notice').textContent=msg; $('#notice').hidden=!msg; }
+function storageUnavailable(){
+  $('#saved').textContent = 'Guardado automático no disponible';
+  $('#storage-hint').textContent = 'Exportá un respaldo antes de cerrar';
+}
+function save(){
+  try {
+    localStorage.setItem(key, JSON.stringify(state));
+    $('#saved').textContent = 'Cambios guardados';
+    $('#storage-hint').textContent = 'Guardado en este navegador';
+  } catch {
+    storageUnavailable();
+  }
+}
+function commit(next){validate(next);calculate(next);state=next;calculatedAt=new Date();save();}
+function input(value, attrs, label){return `<input type="text" inputmode="decimal" autocomplete="off" value="${raw(value)}" ${attrs} aria-label="${esc(label)}">`;}
+function stats(){const t=calculate(state).totals;return `<div class="cards"><div class="card"><span class="label">Pedidos cargados</span><strong id="orders-total">${fmt(t.orders)}<small>kg</small></strong></div><div class="card"><span class="label">Falta producir · tostado</span><strong id="roasted-total">${fmt(t.roasted)}<small>kg</small></strong></div><div class="card accent"><span class="label">Verde necesario</span><strong id="green-total">${fmt(t.green)}<small>kg</small></strong></div></div>`;}
+function ordersView(){const c=calculate(state);return stats()+`<div class="panel"><div class="panel-head"><div><h2>Pedidos y stock</h2><p>Cantidades en kg. Las celdas vacías equivalen a cero.</p></div><button id="add-destination">+ Agregar destino</button></div><div class="table-wrap"><table id="orders-table"><thead><tr><th>Producto</th><th>Stock actual</th><th>Stock necesario</th>${state.destinations.map((d,j)=>`<th>${esc(d)}<button class="remove" data-remove="${j}" aria-label="Quitar destino ${esc(d)}" title="Quitar destino">×</button></th>`).join('')}<th>Falta producir</th><th>Excedente</th></tr></thead><tbody>${state.products.map((p,i)=>`<tr><td>${esc(p.name)}</td>${[p.stock,p.target,...p.orders].map((v,j)=>`<td>${input(v,`data-row="${i}" data-col="${j}"`,`${p.name}, ${['Stock actual','Stock necesario',...state.destinations][j]}`)}</td>`).join('')}<td class="computed" id="need-${i}">${fmt(c.products[i].need)}</td><td class="surplus" id="surplus-${i}">${c.products[i].surplus?fmt(c.products[i].surplus):'—'}</td></tr>`).join('')}</tbody></table></div><div class="hint">Stock necesario = cantidad que querés conservar después de cubrir los pedidos. Usá Tab o Enter para navegar y pegá bloques numéricos desde la planilla.</div></div>`;}
+function roastView(){const c=calculate(state);return stats()+`<div class="panel"><div class="panel-head"><div><h2>Necesidades de tueste</h2><p>Por origen, incluyendo el café destinado a blends.</p></div><div class="actions"><button id="print" class="primary">Imprimir tueste</button></div><span class="print-date">Café Delirante<br>Cálculo: ${esc(calculatedAt.toLocaleString('es-AR'))}</span></div><div class="table-wrap"><table><thead><tr><th>Origen</th><th>Tostado necesario · kg</th><th>Merma</th><th>Verde necesario · kg</th><th>Carga · kg/bacha</th><th>Bachas equivalentes</th></tr></thead><tbody>${state.origins.map((o,i)=>{const r=c.origins[i];return `<tr><td>${esc(o.name)}</td><td>${fmt(r.roasted)}</td><td>${fmt(o.loss*100)} %</td><td class="computed">${fmt(r.green)}</td><td>${fmt(o.batch)}</td><td>${fmt(r.batches)}</td></tr>`;}).join('')}<tr class="total"><td>Total</td><td>${fmt(c.totals.roasted)}</td><td>—</td><td>${fmt(c.totals.green)}</td><td>—</td><td>—</td></tr></tbody></table></div><div class="hint">Las bachas son equivalentes teóricos, con decimales. Las cargas concretas se deciden manualmente. Verde necesario = tostado necesario ÷ (1 − merma).</div></div>`;}
+function configView(){return `<div class="config-toolbar"><p>Modificá los parámetros y aplicá los cambios para recalcular.</p><div class="actions"><button id="discard-config">Descartar</button><button id="apply-config" class="primary">Aplicar cambios</button></div></div><div class="panel"><div class="panel-head"><div><h2>Orígenes y tueste</h2><p>La merma se expresa como porcentaje y la carga en kg de café verde.</p></div></div><div class="table-wrap"><table><thead><tr><th>Origen</th><th>Merma · %</th><th>Carga por bacha · kg</th></tr></thead><tbody>${draft.origins.map((o,i)=>`<tr><td><input class="config-name" data-origin="${i}" data-field="name" value="${esc(o.name)}" maxlength="100" aria-label="Nombre del origen ${i+1}"></td><td>${input(o.loss*100,`data-origin="${i}" data-field="loss"`,`${o.name}, merma en porcentaje`)}</td><td>${input(o.batch,`data-origin="${i}" data-field="batch"`,`${o.name}, carga por bacha`)}</td></tr>`).join('')}</tbody></table></div></div><div class="panel"><div class="panel-head"><div><h2>Productos y recetas</h2><p>Cada fila debe sumar 100 %. Las celdas vacías equivalen a 0 %.</p></div><span class="tag">Porcentajes</span></div><div class="table-wrap"><table class="recipe-table"><thead><tr><th>Producto</th>${draft.origins.map(o=>`<th>${esc(o.name)}</th>`).join('')}<th>Suma</th></tr></thead><tbody>${draft.products.map((p,i)=>`<tr><td><input class="config-name" data-product="${i}" value="${esc(p.name)}" maxlength="100" aria-label="Nombre del producto ${i+1}"></td>${p.recipe.map((v,j)=>`<td>${input(v*100,`data-recipe="${i}" data-origin-index="${j}"`,`${p.name}, ${draft.origins[j].name} en porcentaje`)}</td>`).join('')}<td id="recipe-sum-${i}" class="computed">${fmt(p.recipe.reduce((a,b)=>a+b,0)*100)} %</td></tr>`).join('')}</tbody></table></div></div>`;}
+function render(){ $('#content').innerHTML=tab==='pedidos'?ordersView():tab==='tueste'?roastView():configView();document.querySelectorAll('[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false');}); }
+function refresh(){ const c=calculate(state); for(const [id,v] of [['orders',c.totals.orders],['roasted',c.totals.roasted],['green',c.totals.green]]) {const el=$(`#${id}-total`);if(el)el.innerHTML=`${fmt(v)}<small>kg</small>`;} c.products.forEach((p,i)=>{if($(`#need-${i}`)){$(`#need-${i}`).textContent=fmt(p.need);$(`#surplus-${i}`).textContent=p.surplus?fmt(p.surplus):'—';}}); }
+function setCell(s,r,c,v){if(c===0)s.products[r].stock=v;else if(c===1)s.products[r].target=v;else s.products[r].orders[c-2]=v;}
+function hasInvalid(){return !!$('#content input[aria-invalid="true"]');}
+function canLeave(){if(hasInvalid()){notice('Corregí el valor marcado antes de continuar.');return false;}if(dirty && !confirm('Hay cambios de configuración sin aplicar. ¿Descartarlos?'))return false;dirty=false;return true;}
+function go(next){if(next===tab)return;if(!canLeave())return;tab=next;notice();if(tab==='config')draft=structuredClone(state);render();}
+document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.tab)));
+$('.brand').addEventListener('click',e=>{e.preventDefault();go('pedidos');});
+$('#content').addEventListener('input',e=>{
+ const el=e.target;if(!el.matches('input'))return;
+ try {
+  if(el.dataset.row!==undefined){const next=structuredClone(state);setCell(next,+el.dataset.row,+el.dataset.col,numeric(el.value));commit(next);refresh();}
+  else {dirty=true;if(el.dataset.origin!==undefined){const o=draft.origins[+el.dataset.origin],f=el.dataset.field;o[f]=f==='name'?el.value.trim():numeric(el.value)/(f==='loss'?100:1);}
+   else if(el.dataset.product!==undefined)draft.products[+el.dataset.product].name=el.value.trim();
+   else if(el.dataset.recipe!==undefined){const i=+el.dataset.recipe;draft.products[i].recipe[+el.dataset.originIndex]=numeric(el.value)/100;$(`#recipe-sum-${i}`).textContent=fmt(draft.products[i].recipe.reduce((a,b)=>a+b,0)*100)+' %';}
+  }
+  el.removeAttribute('aria-invalid');if(!hasInvalid())notice();
+ }catch(err){el.setAttribute('aria-invalid','true');notice(err.message+' El último valor válido sigue en el cálculo.');}
+});
+$('#content').addEventListener('paste',e=>{
+ const el=e.target;if(el.dataset.row===undefined)return;const text=e.clipboardData.getData('text/plain');if(!/[\t\n\r]/.test(text))return;e.preventDefault();
+ try{const rows=text.replace(/\r\n?/g,'\n').replace(/\n$/,'').split('\n').map(r=>r.split('\t').map(numeric));const r=+el.dataset.row,c=+el.dataset.col;
+ if(r+rows.length>state.products.length || rows.some(row=>c+row.length>state.destinations.length+2))throw new Error('El bloque excede la grilla editable. Agregá destinos si hace falta.');
+ const next=structuredClone(state);rows.forEach((row,i)=>row.forEach((v,j)=>setCell(next,r+i,c+j,v)));commit(next);notice();render();$(`[data-row="${r}"][data-col="${c}"]`).focus();
+ }catch(err){notice('No se pegó el bloque: '+err.message);}
+});
+$('#content').addEventListener('keydown',e=>{const el=e.target;if(el.dataset.row===undefined)return;let r=+el.dataset.row,c=+el.dataset.col;if(e.key==='Enter'){r+=e.shiftKey?-1:1;}else if(e.altKey && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)){r+=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0;c+=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;}else return;e.preventDefault();const target=$(`[data-row="${r}"][data-col="${c}"]`);if(target){target.focus();target.select();}});
+$('#content').addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.id==='add-destination'){if(hasInvalid())return notice('Corregí el valor marcado antes de agregar un destino.');$('#destination-error').textContent='';$('#destination-name').value='';$('#destination-dialog').showModal();$('#destination-name').focus();}
+ if(b.dataset.remove!==undefined){if(hasInvalid())return notice('Corregí el valor marcado antes de quitar un destino.');const j=+b.dataset.remove;if(!confirm(`¿Quitar ${state.destinations[j]} y todas sus cantidades de esta planificación?`))return;const next=structuredClone(state);next.destinations.splice(j,1);next.products.forEach(p=>p.orders.splice(j,1));commit(next);render();}
+ if(b.id==='print')window.print();
+ if(b.id==='discard-config'){if(dirty&&!confirm('¿Descartar los cambios de configuración sin aplicar?'))return;draft=structuredClone(state);dirty=false;notice();render();}
+ if(b.id==='apply-config'){try{if(hasInvalid())throw new Error('Corregí los valores marcados.');commit(structuredClone(draft));dirty=false;notice();render();}catch(err){notice(err.message);}}
+});
+$('#cancel-destination').onclick=()=>$('#destination-dialog').close();
+$('#destination-form').onsubmit=e=>{e.preventDefault();try{const name=$('#destination-name').value.trim();const next=structuredClone(state);next.destinations.push(name);next.products.forEach(p=>p.orders.push(0));commit(next);$('#destination-dialog').close();notice();render();}catch(err){$('#destination-error').textContent=err.message;}};
+$('#export').onclick=()=>{if(hasInvalid()||dirty){notice('Corregí los valores y aplicá los cambios de configuración antes de exportar.');return;}const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`produccion-delirante-${new Date().toISOString().slice(0,10)}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+$('#import').onclick=()=>$('#file').click();
+$('#file').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>2e6)throw new Error('El respaldo supera el tamaño permitido.');const next=validate(JSON.parse(await file.text()));calculate(next);if(!confirm('Importar reemplazará toda la planificación actual, incluidos cambios sin aplicar. ¿Continuar?'))return;commit(next);dirty=false;draft=structuredClone(state);notice();render();}catch(err){notice('No se importó el respaldo: '+err.message);}finally{e.target.value='';}};
+window.addEventListener('beforeunload',e=>{if(dirty||hasInvalid()){e.preventDefault();e.returnValue='';}});
+async function loadInitialData(){
+  const embedded = $('#initial-data');
+  if (embedded) return JSON.parse(embedded.textContent);
+  const response = await fetch('./seed.json');
+  if (!response.ok) throw new Error('No se pudieron cargar los datos iniciales.');
+  return response.json();
+}
+
+try {
+  state = validate(await loadInitialData());
+  $('#saved').textContent = 'Datos iniciales cargados';
+  let saved;
+  try {
+    saved = localStorage.getItem(key);
+  } catch {
+    storageUnavailable();
+  }
+  if (saved) {
+    try {
+      const restored = validate(JSON.parse(saved));
+      calculate(restored);
+      state = restored;
+      $('#saved').textContent = 'Planificación recuperada';
+    } catch {
+      notice('El guardado local no se pudo leer. Se muestran los datos iniciales.');
+      $('#saved').textContent = 'Guardado anterior inválido';
+    }
+  }
+  draft = structuredClone(state);
+  render();
+} catch (err) {
+  notice(err.message);
+  $('#content').innerHTML = '<div class="empty">No se pudo abrir la planificación. Volvé a abrir el archivo.</div>';
+}
+</script></body></html>
