@@ -16,6 +16,7 @@ html { scroll-padding-top: 120px; }
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
 }
+.production-summary.roast-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .production-summary .card {
   padding: 16px 20px;
   border: 1px solid var(--line);
@@ -235,6 +236,10 @@ html { scroll-padding-top: 120px; }
   <div class="card"><span class="label">Kg pedidos</span><strong id="summary-orders"></strong></div>
   <div class="card"><span class="label">Kg en stock</span><strong id="summary-stock"></strong></div>
   <div class="card accent"><span class="label">Kg a tostar</span><strong id="summary-roast"></strong></div>
+</section>
+<section id="roast-summary" class="production-summary roast-summary" aria-label="Resumen del plan de tueste" hidden>
+  <div class="card"><span class="label">Bachas equivalentes</span><strong id="summary-batches"></strong></div>
+  <div class="card accent"><span class="label">Kg de verde a tostar</span><strong id="summary-green"></strong></div>
 </section>
 <div class="intro"><div><h1>Producción Delirante</h1><p>Cargá las cantidades. Revisá cuánto hace falta producir.</p></div><div class="source">Datos iniciales de la planilla<strong>20 nov 2026</strong></div></div>
 <nav aria-label="Secciones"><button data-tab="pedidos" class="active">Pedidos</button><button data-tab="tueste">Tueste</button><button data-tab="config">Configuración</button><span>Cantidades en kg</span></nav>
@@ -561,13 +566,21 @@ function orderWeight(order) {
 }
 
 function refreshSummary() {
+  $('#production-summary').hidden = tab !== 'pedidos';
+  $('#roast-summary').hidden = tab !== 'tueste';
+  if (tab === 'tueste') {
+    const batches = roast.coffees.reduce((sum, coffee) => sum + coffee.batches, 0);
+    $('#summary-batches').textContent = fmt(batches);
+    $('#summary-green').textContent = fmt(roast.totals.green);
+    return;
+  }
+  if (tab !== 'pedidos') return;
   const orderedKg = orders.reduce((sum, order) => sum + orderWeight(order), 0);
   const stockKg = state.products.reduce((sum, {stock}) => sum + stock, 0);
   $('#summary-count').textContent = fmt(orders.length);
   $('#summary-orders').textContent = fmt(orderedKg);
   $('#summary-stock').textContent = fmt(stockKg);
   $('#summary-roast').textContent = fmt(Math.max(0, orderedKg - stockKg));
-  $('#production-summary').hidden = false;
 }
 
 function staleNotice(message) {

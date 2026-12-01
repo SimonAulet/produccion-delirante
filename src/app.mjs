@@ -56,13 +56,21 @@ function orderWeight(order) {
 }
 
 function refreshSummary() {
+  $('#production-summary').hidden = tab !== 'pedidos';
+  $('#roast-summary').hidden = tab !== 'tueste';
+  if (tab === 'tueste') {
+    const batches = roast.coffees.reduce((sum, coffee) => sum + coffee.batches, 0);
+    $('#summary-batches').textContent = fmt(batches);
+    $('#summary-green').textContent = fmt(roast.totals.green);
+    return;
+  }
+  if (tab !== 'pedidos') return;
   const orderedKg = orders.reduce((sum, order) => sum + orderWeight(order), 0);
   const stockKg = state.products.reduce((sum, {stock}) => sum + stock, 0);
   $('#summary-count').textContent = fmt(orders.length);
   $('#summary-orders').textContent = fmt(orderedKg);
   $('#summary-stock').textContent = fmt(stockKg);
   $('#summary-roast').textContent = fmt(Math.max(0, orderedKg - stockKg));
-  $('#production-summary').hidden = false;
 }
 
 function staleNotice(message) {
