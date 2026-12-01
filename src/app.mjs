@@ -451,6 +451,14 @@ function saveConfig() {
   render();
 }
 
+function deleteOrders(remaining, message) {
+  orders = remaining;
+  totalsStale = true;
+  save(message);
+  notice();
+  render();
+}
+
 $('#content').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
@@ -484,11 +492,7 @@ $('#content').addEventListener('click', e => {
       openOrderDialog();
     } else if (b.id === 'clear-orders') {
       if (!confirm('¿Borrar todos los pedidos guardados?')) return;
-      orders = [];
-      totalsStale = true;
-      save('Pedidos borrados');
-      notice();
-      render();
+      deleteOrders([], 'Pedidos borrados');
       $('#load-order').focus();
     } else if (b.dataset.viewOrder !== undefined) {
       showOrderDetail(Number(b.dataset.viewOrder));
@@ -560,6 +564,15 @@ $('#close-order-detail').onclick = () => orderDetail.close();
 $('#edit-order').onclick = () => {
   orderDetail.close();
   openOrderDialog(selectedOrder);
+};
+$('#delete-order').onclick = () => {
+  const index = selectedOrder;
+  const remaining = orders.filter((_, orderIndex) => orderIndex !== index);
+  orderDetail.close();
+  selectedOrder = null;
+  deleteOrders(remaining, 'Pedido borrado');
+  const nextRow = $(`[data-view-order="${Math.min(index, remaining.length - 1)}"]`);
+  (nextRow ?? $('#load-order')).focus();
 };
 
 function addOrderLine(name = '', quantity = null) {

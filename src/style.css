@@ -99,6 +99,8 @@ html { scroll-padding-top: 120px; }
 }
 #order-detail-lines dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 #order-detail-empty { color: #607386; font-size: .875rem; }
+#order-detail-dialog .actions { flex-wrap: wrap; }
+#delete-order { color: #a22d19; }
 
 #order-dialog { width: 600px; padding: 0; max-height: calc(100dvh - 24px); overflow: hidden; }
 #order-form {
