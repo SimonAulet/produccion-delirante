@@ -46,7 +46,7 @@ export function validate(s) {
     throw new Error('La cantidad de productos, cafés o destinos supera el máximo.');
   }
   const {sourceDate, destinations} = s;
-  validateNames(destinations, 'Destinos');
+  validateNames(destinations, 'Pedidos');
   validateNames(s.origins.map(o => o?.name), 'Cafés');
   validateNames(s.products.map(p => p?.name), 'Productos');
   const legacy = s.origins.length > 0 && s.origins.every(o => o.id === undefined);
@@ -62,11 +62,18 @@ export function validate(s) {
   });
   const directCoffees = new Set();
   const catalog = legacy ? migrateRecipes(s.products, origins) : s.products;
-  const products = catalog.map(({name, stock, target, orders, coffeeId, components}) => {
+  const legacyProducts = catalog.every(p => p.id === undefined);
+  const productIds = new Set();
+  const products = catalog.map(({id, name, stock, target, orders, coffeeId, components}, index) => {
+    if (legacyProducts) id = index + 1;
+    if (!Number.isSafeInteger(id) || id <= 0 || productIds.has(id)) {
+      throw new Error('El listado de productos contiene referencias inválidas.');
+    }
+    productIds.add(id);
     if (!nonnegative(stock) || !nonnegative(target) || !Array.isArray(orders) || orders.length !== destinations.length || !orders.every(nonnegative)) {
       throw new Error(`${name}: revisá stock y pedidos.`);
     }
-    const orderData = {name, stock, target, orders};
+    const orderData = {id, name, stock, target, orders};
     if (coffeeId !== undefined) {
       if (coffeeById.get(coffeeId)?.name !== name || directCoffees.has(coffeeId) || components !== undefined) {
         throw new Error(`${name}: revisá la referencia al café.`);
@@ -95,6 +102,53 @@ export function validate(s) {
     return {...orderData, components: recipe};
   });
   return {sourceDate, destinations, origins, products};
+}
+
+function ordersFromGrid(planning) {
+  return planning.destinations.map((name, index) => ({
+    name,
+    lines: planning.products.flatMap(({id, orders}) =>
+      orders[index] ? [{productId: id, quantity: orders[index]}] : []
+    ),
+  }));
+}
+
+export function validateOrders(orders, planning) {
+  if (!Array.isArray(orders) || orders.length > 100) throw new Error('La lista admite hasta 100 pedidos.');
+  validateNames(orders.map(order => order?.name), 'Pedidos');
+  const productIds = new Set(planning.products.map(({id}) => id));
+  return orders.map(({name, lines}) => {
+    if (!Array.isArray(lines)) throw new Error(`${name}: revisá los renglones del pedido.`);
+    let total = 0;
+    const validLines = lines.map(line => {
+      const {productId, quantity} = line ?? {};
+      if (!productIds.has(productId) || !nonnegative(quantity) || quantity === 0) {
+        throw new Error(`${name}: revisá los productos y sus cantidades.`);
+      }
+      total += quantity;
+      return {productId, quantity};
+    });
+    if (!Number.isFinite(total)) throw new Error(`${name}: la cantidad total supera el rango de cálculo.`);
+    return {name, lines: validLines};
+  });
+}
+
+export function rebuildOrderGrid(planning, orders) {
+  const columns = orders.map(({lines}) => {
+    const quantities = new Map();
+    for (const {productId, quantity} of lines) {
+      quantities.set(productId, (quantities.get(productId) ?? 0) + quantity);
+    }
+    return quantities;
+  });
+  return {
+    ...planning,
+    destinations: orders.map(({name}) => name),
+    products: planning.products.map(product => ({
+      ...product,
+      orders: columns.map(column => column.get(product.id) ?? 0),
+    })),
+  };
 }
 
 export function orderBalances(s) {
@@ -147,7 +201,17 @@ export function generateRoast(planning) {
 
 export function restorePlanning(data) {
   const planning = validate(data);
-  if (!Object.hasOwn(data, 'roast')) return {planning, roast: generateRoast(planning)};
+  const hasOrders = Object.hasOwn(data, 'orders');
+  const orders = validateOrders(hasOrders ? data.orders : ordersFromGrid(planning), planning);
+  let totalsStale = Object.hasOwn(data, 'totalsStale') ? data.totalsStale : false;
+  if (typeof totalsStale !== 'boolean') throw new Error('El estado de los totales del respaldo no es válido.');
+  if (hasOrders && !totalsStale) {
+    const grid = rebuildOrderGrid(planning, orders);
+    totalsStale = JSON.stringify(planning.destinations) !== JSON.stringify(grid.destinations) ||
+      planning.products.some((product, index) => product.orders.some((kg, column) => kg !== grid.products[index].orders[column]));
+  }
+  const restored = {planning, orders, totalsStale};
+  if (!Object.hasOwn(data, 'roast')) return {...restored, roast: generateRoast(planning)};
 
   const {roast} = data;
   if (!roast || typeof roast.stale !== 'boolean' || typeof roast.calculatedAt !== 'string' ||
@@ -163,7 +227,7 @@ export function restorePlanning(data) {
     const {name, loss, batch, roasted, green, batches} = coffee;
     return {name, loss, batch, roasted, green, batches};
   });
-  const {calculatedAt, stale, totals: {orders, roasted, green}} = roast;
+  const {calculatedAt, stale, totals: {orders: orderKg, roasted, green}} = roast;
   orderBalances(planning);
-  return {planning, roast: {calculatedAt, stale, totals: {orders, roasted, green}, coffees}};
+  return {...restored, roast: {calculatedAt, stale, totals: {orders: orderKg, roasted, green}, coffees}};
 }

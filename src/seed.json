@@ -14,16 +14,16 @@
     {"id":10,"name":"Colombia SG","loss":0.15,"batch":11}
   ],
   "products": [
-    {"name":"Blend Delirante","stock":0,"target":40,"orders":[0,18,0],"components":[{"coffeeId":1,"share":0.5},{"coffeeId":2,"share":0.4},{"coffeeId":3,"share":0.1}]},
-    {"name":"Brasil Bob-O-Link","stock":5.9,"target":0,"orders":[24,12,15],"coffeeId":1},
-    {"name":"Perú Caturra","stock":2,"target":0,"orders":[0,0,6],"coffeeId":2},
-    {"name":"Salvador BL","stock":0,"target":0,"orders":[0,0,6],"coffeeId":3},
-    {"name":"Colombia Tabi","stock":3.8,"target":0,"orders":[0,6,3],"coffeeId":4},
-    {"name":"Bolivia","stock":0,"target":0,"orders":[0,3,0],"coffeeId":5},
-    {"name":"Colombia Rosado","stock":0,"target":0,"orders":[0,6,3],"coffeeId":6},
-    {"name":"Colombia Decaf","stock":0,"target":0,"orders":[0,0,0],"coffeeId":7},
-    {"name":"Brasil BOA","stock":0,"target":0,"orders":[0,6,3],"coffeeId":8},
-    {"name":"Peru Microlote","stock":15.4,"target":0,"orders":[0,9,0],"coffeeId":9},
-    {"name":"Colombia SG","stock":0,"target":0,"orders":[0,0,0],"coffeeId":10}
+    {"id":1,"name":"Blend Delirante","stock":0,"target":40,"orders":[0,18,0],"components":[{"coffeeId":1,"share":0.5},{"coffeeId":2,"share":0.4},{"coffeeId":3,"share":0.1}]},
+    {"id":2,"name":"Brasil Bob-O-Link","stock":5.9,"target":0,"orders":[24,12,15],"coffeeId":1},
+    {"id":3,"name":"Perú Caturra","stock":2,"target":0,"orders":[0,0,6],"coffeeId":2},
+    {"id":4,"name":"Salvador BL","stock":0,"target":0,"orders":[0,0,6],"coffeeId":3},
+    {"id":5,"name":"Colombia Tabi","stock":3.8,"target":0,"orders":[0,6,3],"coffeeId":4},
+    {"id":6,"name":"Bolivia","stock":0,"target":0,"orders":[0,3,0],"coffeeId":5},
+    {"id":7,"name":"Colombia Rosado","stock":0,"target":0,"orders":[0,6,3],"coffeeId":6},
+    {"id":8,"name":"Colombia Decaf","stock":0,"target":0,"orders":[0,0,0],"coffeeId":7},
+    {"id":9,"name":"Brasil BOA","stock":0,"target":0,"orders":[0,6,3],"coffeeId":8},
+    {"id":10,"name":"Peru Microlote","stock":15.4,"target":0,"orders":[0,9,0],"coffeeId":9},
+    {"id":11,"name":"Colombia SG","stock":0,"target":0,"orders":[0,0,0],"coffeeId":10}
   ]
 }

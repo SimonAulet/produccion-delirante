@@ -3,9 +3,44 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>produccion-delirante</title><meta name="description" content="Pedidos, stock y cálculo de tueste de Café Delirante."><link rel="stylesheet" href="style.css"></head>
 <body>
 <header class="top"><a class="brand" href="#pedidos" aria-label="Café Delirante · Pedidos"><img class="brand-logo" src="../logo.png" alt="Café Delirante"></a><div class="storage"><span id="saved" role="status">Cargando datos…</span><small id="storage-hint">Guardado en este navegador</small></div><div class="backup"><button id="export">Exportar respaldo</button><button id="import">Importar</button><input id="file" type="file" accept="application/json,.json" hidden></div></header>
-<main><div class="intro"><div><h1>Producción Delirante</h1><p>Cargá las cantidades. Revisá cuánto hace falta producir.</p></div><div class="source">Datos iniciales de la planilla<strong>20 nov 2026</strong></div></div>
+<main>
+<section id="production-summary" class="production-summary" aria-label="Resumen de pedidos y stock de café tostado" hidden>
+  <div class="card"><span class="label">Cantidad de pedidos</span><strong id="summary-count"></strong></div>
+  <div class="card"><span class="label">Kg pedidos</span><strong id="summary-orders"></strong></div>
+  <div class="card"><span class="label">Kg en stock</span><strong id="summary-stock"></strong></div>
+  <div class="card accent"><span class="label">Kg a tostar</span><strong id="summary-roast"></strong></div>
+</section>
+<div class="intro"><div><h1>Producción Delirante</h1><p>Cargá las cantidades. Revisá cuánto hace falta producir.</p></div><div class="source">Datos iniciales de la planilla<strong>20 nov 2026</strong></div></div>
 <nav aria-label="Secciones"><button data-tab="pedidos" class="active">Pedidos</button><button data-tab="tueste">Tueste</button><button data-tab="config">Configuración</button><span>Cantidades en kg</span></nav>
 <div id="notice" role="alert" hidden></div><section id="content" aria-live="off"></section>
 <footer><span>Una planificación · Stock manual · Sin sincronización entre dispositivos</span></footer></main>
-<dialog id="destination-dialog"><form method="dialog" id="destination-form"><h2>Agregar destino</h2><label>Nombre del destino<input id="destination-name" maxlength="100" required autocomplete="off"></label><p id="destination-error" role="alert"></p><div class="actions"><button type="button" id="cancel-destination">Cancelar</button><button class="primary" type="submit">Agregar</button></div></form></dialog>
+<dialog id="destination-dialog" aria-labelledby="destination-title"><form method="dialog" id="destination-form"><h2 id="destination-title">Agregar columna vacía</h2><label>Nombre del pedido<input id="destination-name" maxlength="100" required autocomplete="off"></label><p id="destination-error" role="alert"></p><div class="actions"><button type="button" id="cancel-destination">Cancelar</button><button class="primary" type="submit">Agregar</button></div></form></dialog>
+<dialog id="order-detail-dialog" aria-labelledby="order-detail-title">
+  <h2 id="order-detail-title"></h2>
+  <dl id="order-detail-lines"></dl>
+  <p id="order-detail-empty" hidden>Este pedido está vacío.</p>
+  <div class="actions">
+    <button type="button" id="close-order-detail">Cerrar</button>
+    <button type="button" id="edit-order" class="primary">Editar pedido</button>
+  </div>
+</dialog>
+<dialog id="order-dialog" aria-labelledby="order-title">
+  <form method="dialog" id="order-form">
+    <h2 id="order-title">Cargar pedido</h2>
+    <div class="order-dialog-body">
+      <label for="order-name">Nombre del pedido</label>
+      <input id="order-name" maxlength="100" required autocomplete="off">
+      <p id="order-keys">Escribí para buscar. Usá Tab para elegir la sugerencia y pasar a los kg. Después, Tab abre otro renglón.</p>
+      <div class="order-line-labels" aria-hidden="true"><span>Café o blend</span><span>Kg</span></div>
+      <div id="order-lines"></div>
+    </div>
+    <div class="order-dialog-footer">
+      <p id="order-error" role="alert"></p>
+      <div class="order-dialog-actions">
+        <button type="button" id="add-order-line">+ Agregar renglón</button>
+        <div class="actions"><button type="button" id="cancel-order">Cancelar</button><button id="submit-order" class="primary" type="submit">Agregar pedido</button></div>
+      </div>
+    </div>
+  </form>
+</dialog>
 <script type="module" src="app.mjs"></script></body></html>

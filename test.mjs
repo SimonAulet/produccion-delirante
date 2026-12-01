@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {validate,calculate,numeric,generateRoast,restorePlanning} from './src/model.mjs';
+import {validate,calculate,numeric,generateRoast,restorePlanning,validateOrders,rebuildOrderGrid} from './src/model.mjs';
 const seed=JSON.parse(fs.readFileSync(new URL('./src/seed.json',import.meta.url)));
 validate(seed); const c=calculate(seed);
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} != ${b}`);
@@ -18,7 +18,7 @@ assert.deepEqual(validate(JSON.parse(JSON.stringify(seed))),seed);
 const legacy = {
   ...seed,
   origins: seed.origins.map(({id, ...coffee}) => coffee),
-  products: seed.products.map(({components, coffeeId, ...product}) => ({
+  products: seed.products.map(({id: productId, components, coffeeId, ...product}) => ({
     ...product,
     recipe: seed.origins.map(({id}) => {
       if (components) return components.find(component => component.coffeeId === id)?.share ?? 0;
@@ -35,7 +35,7 @@ assert.deepEqual(migrated.roast.totals, c.totals);
 const changed = structuredClone(seed);
 changed.origins.reverse();
 changed.origins.push({id: 11, name: 'Nuevo café', loss: .1, batch: 8});
-changed.products.push({name: 'Nuevo café', stock: 0, target: 0, orders: [0, 9, 0], coffeeId: 11});
+changed.products.push({id: 12, name: 'Nuevo café', stock: 0, target: 0, orders: [0, 9, 0], coffeeId: 11});
 validate(changed);
 close(calculate(changed).origins[9].roasted, 74.1);
 close(calculate(changed).origins[10].green, 10);
@@ -51,4 +51,33 @@ const updated = generateRoast(restored.planning);
 assert.equal(updated.stale, false);
 assert.equal(updated.coffees.at(-1).roasted, 67);
 assert.ok(!updated.coffees.some(coffee => coffee.name === 'Brasil Bob-O-Link'));
-console.log('OK: cálculos de la planilla, validaciones, catálogo editable y respaldo de planes desactualizados.');
+
+const {orders: migratedOrders, totalsStale: migratedStale} = restorePlanning(seed);
+assert.equal(migratedStale, false);
+assert.deepEqual(rebuildOrderGrid(seed, migratedOrders), seed);
+
+const entered = {name: 'Pedido nuevo', lines: [
+  {productId: 7, quantity: 2.5},
+  {productId: 1, quantity: 4},
+  {productId: 7, quantity: .5},
+]};
+const independentGrid = structuredClone(seed);
+independentGrid.destinations.push('Columna manual');
+independentGrid.products.forEach(product => product.orders.push(0));
+independentGrid.products[0].orders[0] = 5;
+independentGrid.products[0].stock = 3;
+const savedOrders = validateOrders([...migratedOrders, entered], independentGrid);
+const reopened = restorePlanning(JSON.parse(JSON.stringify({
+  ...independentGrid, orders: savedOrders, totalsStale: true, roast: generateRoast(independentGrid),
+})));
+assert.deepEqual(reopened.orders.at(-1), entered);
+assert.equal(reopened.totalsStale, true);
+assert.deepEqual(reopened.planning, independentGrid);
+const rebuilt = rebuildOrderGrid(reopened.planning, reopened.orders);
+assert.deepEqual(rebuilt.destinations, [...seed.destinations, entered.name]);
+assert.deepEqual(rebuilt.products[0].orders, [0, 18, 0, 4]);
+assert.deepEqual(rebuilt.products.find(({id}) => id === 7).orders, [0, 6, 3, 3]);
+assert.equal(rebuilt.products[0].stock, 3);
+assert.equal(restorePlanning({...rebuilt, orders: savedOrders, totalsStale: false}).totalsStale, false);
+assert.equal(restorePlanning({...independentGrid, orders: savedOrders, totalsStale: false}).totalsStale, true);
+console.log('OK: cálculos, migración, pedidos guardados, regeneración de totales y respaldo.');

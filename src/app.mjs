@@ -1,11 +1,13 @@
-import {numeric, validate, orderBalances, generateRoast, restorePlanning} from './model.mjs';
+import {numeric, validate, orderBalances, generateRoast, restorePlanning, validateOrders, rebuildOrderGrid} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const key = 'produccion-delirante';
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
+const preciseKg = new Intl.NumberFormat('es-AR', {useGrouping: false, maximumSignificantDigits: 21});
 const raw = n => n === 0 ? '' : Number(n.toPrecision(12)).toLocaleString('es-AR', {useGrouping: false, maximumFractionDigits: 12});
 const esc = x => String(x).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-let state, roast, draft, tab = 'pedidos', dirty = false;
+let state, roast, orders, totalsStale, draft, tab = 'pedidos', dirty = false;
+let totalsOpen = false;
 
 function notice(msg = '') {
   $('#notice').textContent = msg;
@@ -17,9 +19,13 @@ function storageUnavailable() {
   $('#storage-hint').textContent = 'Exportá un respaldo antes de cerrar';
 }
 
+function planningBackup() {
+  return {...state, roast, orders, totalsStale};
+}
+
 function save(message = 'Cambios guardados') {
   try {
-    localStorage.setItem(key, JSON.stringify({...state, roast}));
+    localStorage.setItem(key, JSON.stringify(planningBackup()));
     $('#saved').textContent = message;
     $('#storage-hint').textContent = 'Guardado en este navegador';
   } catch {
@@ -27,12 +33,13 @@ function save(message = 'Cambios guardados') {
   }
 }
 
-function commitOrders(next) {
+function commitGrid(next, stale = true) {
   const planning = validate(next);
   const nextRoast = roast.stale ? roast : generateRoast(planning);
   if (roast.stale) orderBalances(planning);
   state = planning;
   roast = nextRoast;
+  totalsStale = stale;
   save();
 }
 
@@ -44,13 +51,18 @@ function nameInput(value, attrs, label) {
   return `<input class="config-name" ${attrs} value="${esc(value)}" maxlength="100" autocomplete="off" aria-label="${esc(label)}">`;
 }
 
-function stats() {
-  const t = roast.totals;
-  return `<div class="cards">
-    <div class="card"><span class="label">Pedidos cargados</span><strong id="orders-total">${fmt(t.orders)}<small>kg</small></strong></div>
-    <div class="card"><span class="label">Falta producir · tostado</span><strong id="roasted-total">${fmt(t.roasted)}<small>kg</small></strong></div>
-    <div class="card accent"><span class="label">Verde necesario</span><strong id="green-total">${fmt(t.green)}<small>kg</small></strong></div>
-  </div>`;
+function orderWeight(order) {
+  return order.lines.reduce((sum, {quantity}) => sum + quantity, 0);
+}
+
+function refreshSummary() {
+  const orderedKg = orders.reduce((sum, order) => sum + orderWeight(order), 0);
+  const stockKg = state.products.reduce((sum, {stock}) => sum + stock, 0);
+  $('#summary-count').textContent = fmt(orders.length);
+  $('#summary-orders').textContent = fmt(orderedKg);
+  $('#summary-stock').textContent = fmt(stockKg);
+  $('#summary-roast').textContent = fmt(Math.max(0, orderedKg - stockKg));
+  $('#production-summary').hidden = false;
 }
 
 function staleNotice(message) {
@@ -58,6 +70,26 @@ function staleNotice(message) {
 }
 
 function ordersView() {
+  const rows = orders.map((order, index) => `
+    <li><button type="button" class="order-row" data-view-order="${index}" aria-haspopup="dialog">
+      <span>${esc(order.name)}</span><strong>${fmt(orderWeight(order))} kg</strong>
+    </button></li>
+  `).join('');
+  return `<section class="panel order-overview" aria-labelledby="orders-heading">
+    <div class="panel-head">
+      <h2 id="orders-heading">Pedidos</h2>
+      <button id="load-order" class="primary">+ Cargar pedido</button>
+    </div>
+    ${rows ? `<ul class="order-list" role="list">${rows}</ul>` : '<p class="order-empty">Todavía no hay pedidos.</p>'}
+  </section>
+  <div class="totals-toolbar">
+    <button id="toggle-order-totals" aria-expanded="${totalsOpen}" aria-controls="order-totals">${totalsOpen ? 'Ocultar totales' : 'Ver totales'}</button>
+    <span id="totals-status" class="totals-status" role="status"${totalsStale ? '' : ' hidden'}>Totales desactualizados</span>
+  </div>
+  <div id="order-totals"${totalsOpen ? '' : ' hidden'}>${orderGrid()}</div>`;
+}
+
+function orderGrid() {
   const balances = orderBalances(state);
   const columns = ['Stock actual', 'Stock necesario', ...state.destinations];
   const destinations = state.destinations.map((d, j) =>
@@ -71,11 +103,14 @@ function ordersView() {
     <td class="computed" id="need-${i}">${fmt(balances[i].need)}</td>
     <td class="surplus" id="surplus-${i}">${balances[i].surplus ? fmt(balances[i].surplus) : '—'}</td>
   </tr>`).join('');
-  return staleNotice('Los totales corresponden al último plan generado. La tabla muestra los pedidos y el stock actuales.') + stats() + `
+  return `
     <div class="panel">
       <div class="panel-head">
         <div><h2>Pedidos y stock</h2><p>Cantidades en kg. Las celdas vacías equivalen a cero.</p></div>
-        <button id="add-destination">+ Agregar destino</button>
+        <div class="actions">
+          <button id="add-destination">+ Agregar columna vacía</button>
+          <button id="regenerate-totals" class="primary" title="Reconstruir las columnas y cantidades desde los pedidos guardados">Regenerar</button>
+        </div>
       </div>
       <div class="table-wrap"><table id="orders-table">
         <thead><tr><th>Producto</th><th>Stock actual</th><th>Stock necesario</th>${destinations}<th>Falta producir</th><th>Excedente</th></tr></thead>
@@ -91,7 +126,8 @@ function roastView() {
     <td>${esc(o.name)}</td><td>${fmt(o.roasted)}</td><td>${fmt(o.loss * 100)} %</td>
     <td class="computed">${fmt(o.green)}</td><td>${fmt(o.batch)}</td><td>${fmt(o.batches)}</td>
   </tr>`).join('');
-  return staleNotice('Estás viendo el último plan generado. Generá uno nuevo para usar la configuración guardada.') + stats() + `
+  const totalsWarning = totalsStale ? '<div class="roast-status" role="status"><strong>Totales de pedidos desactualizados.</strong> <span>Podés regenerarlos desde Pedidos.</span></div>' : '';
+  return totalsWarning + staleNotice('Estás viendo el último plan generado. Generá uno nuevo para usar la configuración guardada.') + `
     <div class="panel">
       <div class="panel-head">
         <div><h2>Necesidades de tueste</h2><p>Por café, incluyendo las cantidades destinadas a blends.</p></div>
@@ -183,6 +219,7 @@ function configView() {
 
 function render() {
   $('#content').innerHTML = tab === 'pedidos' ? ordersView() : tab === 'tueste' ? roastView() : configView();
+  refreshSummary();
   document.querySelectorAll('[data-tab]').forEach(b => {
     const active = b.dataset.tab === tab;
     b.classList.toggle('active', active);
@@ -190,11 +227,10 @@ function render() {
   });
 }
 
-function refreshOrders() {
+function refreshGrid() {
+  $('#totals-status').hidden = !totalsStale;
+  refreshSummary();
   const balances = orderBalances(state);
-  for (const [field, total] of Object.entries(roast.totals)) {
-    $(`#${field}-total`).innerHTML = `${fmt(total)}<small>kg</small>`;
-  }
   balances.forEach(({need, surplus}, index) => {
     $(`#need-${index}`).textContent = fmt(need);
     $(`#surplus-${index}`).textContent = surplus ? fmt(surplus) : '—';
@@ -259,8 +295,8 @@ $('#content').addEventListener('input', e => {
     if (el.dataset.row !== undefined) {
       const next = structuredClone(state);
       setCell(next, Number(el.dataset.row), Number(el.dataset.col), numeric(el.value));
-      commitOrders(next);
-      refreshOrders();
+      commitGrid(next);
+      refreshGrid();
     } else {
       editConfig(el);
     }
@@ -302,7 +338,7 @@ $('#content').addEventListener('paste', e => {
     }
     const next = structuredClone(state);
     rows.forEach((values, i) => values.forEach((v, j) => setCell(next, row + i, col + j, v)));
-    commitOrders(next);
+    commitGrid(next);
     notice();
     render();
     $(`[data-row="${row}"][data-col="${col}"]`).focus();
@@ -329,22 +365,34 @@ $('#content').addEventListener('keydown', e => {
   }
 });
 
+function availableId(items) {
+  const ids = new Set(items.map(({id}) => id));
+  let id = 1;
+  while (ids.has(id)) id++;
+  return id;
+}
+
 function addProduct(fields) {
-  draft.products.push({name: '', stock: 0, target: 0, orders: state.destinations.map(() => 0), ...fields});
+  draft.products.push({id: availableId(draft.products), name: '', stock: 0, target: 0,
+    orders: state.destinations.map(() => 0), ...fields});
 }
 
 function confirmProductRemoval(product) {
-  if (!product || ![product.stock, product.target, ...product.orders].some(value => value > 0)) return true;
-  return confirm(`Al guardar, se quitará ${product.name} junto con su stock y sus pedidos. ¿Continuar?`);
+  if (!product) return true;
+  const order = orders.find(({lines}) => lines.some(({productId}) => productId === product.id));
+  if (order) {
+    notice(`Quitá ${product.name} del pedido «${order.name}» antes de eliminarlo.`);
+    return false;
+  }
+  if (![product.stock, product.target, ...product.orders].some(value => value > 0)) return true;
+  return confirm(`Al guardar, se quitará ${product.name} de la grilla junto con sus cantidades y su stock. ¿Continuar?`);
 }
 
 function editCatalog(button) {
   const {removeCoffee, removeBlend, addComponent, removeComponent, blend} = button.dataset;
   let focus;
   if (button.id === 'add-coffee') {
-    const ids = new Set(draft.origins.map(({id}) => id));
-    let id = 1;
-    while (ids.has(id)) id++;
+    const id = availableId(draft.origins);
     const index = draft.origins.push({id, name: '', loss: 0, batch: 0}) - 1;
     addProduct({coffeeId: id});
     focus = `[data-coffee="${index}"][data-field="name"]`;
@@ -403,7 +451,7 @@ $('#content').addEventListener('click', e => {
     render();
     return;
   }
-  if (hasInvalid()) return notice('Corregí el valor marcado antes de continuar.');
+  if (b.id !== 'regenerate-totals' && hasInvalid()) return notice('Corregí el valor marcado antes de continuar.');
   try {
     if (tab === 'config') {
       if (b.id === 'save-config') saveConfig();
@@ -416,6 +464,20 @@ $('#content').addEventListener('click', e => {
       $('#print').focus();
     } else if (b.id === 'print') {
       window.print();
+    } else if (b.id === 'toggle-order-totals') {
+      totalsOpen = !totalsOpen;
+      b.setAttribute('aria-expanded', String(totalsOpen));
+      b.textContent = totalsOpen ? 'Ocultar totales' : 'Ver totales';
+      $('#order-totals').hidden = !totalsOpen;
+    } else if (b.id === 'load-order') {
+      openOrderDialog();
+    } else if (b.dataset.viewOrder !== undefined) {
+      showOrderDetail(Number(b.dataset.viewOrder));
+    } else if (b.id === 'regenerate-totals') {
+      commitGrid(rebuildOrderGrid(state, orders), false);
+      notice();
+      render();
+      $('#regenerate-totals').focus();
     } else if (b.id === 'add-destination') {
       $('#destination-error').textContent = '';
       $('#destination-name').value = '';
@@ -426,7 +488,7 @@ $('#content').addEventListener('click', e => {
       const next = structuredClone(state);
       next.destinations.splice(index, 1);
       next.products.forEach(p => p.orders.splice(index, 1));
-      commitOrders(next);
+      commitGrid(next);
       notice();
       render();
     }
@@ -439,16 +501,276 @@ $('#cancel-destination').onclick = () => $('#destination-dialog').close();
 $('#destination-form').onsubmit = e => {
   e.preventDefault();
   try {
-    const name = $('#destination-name').value.trim();
     const next = structuredClone(state);
-    next.destinations.push(name);
-    next.products.forEach(p => p.orders.push(0));
-    commitOrders(next);
+    next.destinations.push($('#destination-name').value.trim());
+    next.products.forEach(product => product.orders.push(0));
+    commitGrid(next);
     $('#destination-dialog').close();
     notice();
     render();
+    $('#add-destination').focus();
   } catch (err) {
     $('#destination-error').textContent = err.message;
+  }
+};
+
+const orderDialog = $('#order-dialog');
+const orderDetail = $('#order-detail-dialog');
+const orderLines = $('#order-lines');
+const orderError = $('#order-error');
+let orderLineId = 0;
+let selectedOrder = null;
+
+function productName(productId) {
+  return state.products.find(({id}) => id === productId).name;
+}
+
+function showOrderDetail(index) {
+  selectedOrder = index;
+  const {name, lines} = orders[index];
+  $('#order-detail-title').textContent = name;
+  $('#order-detail-lines').innerHTML = lines.map(({productId, quantity}) =>
+    `<div><dt>${esc(productName(productId))}</dt><dd>${preciseKg.format(quantity)} kg</dd></div>`
+  ).join('');
+  $('#order-detail-empty').hidden = lines.length > 0;
+  $(`[data-view-order="${index}"]`).focus({preventScroll: true});
+  orderDetail.showModal();
+}
+
+$('#close-order-detail').onclick = () => orderDetail.close();
+$('#edit-order').onclick = () => {
+  orderDetail.close();
+  openOrderDialog(selectedOrder);
+};
+
+function addOrderLine(name = '', quantity = null) {
+  const id = ++orderLineId;
+  orderLines.insertAdjacentHTML('beforeend', `
+    <div class="order-line">
+      <div class="order-picker">
+        <input data-order-product autocomplete="off" aria-label="Café o blend" value="${esc(name)}"
+          role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="order-options-${id}" aria-describedby="order-keys">
+        <ul class="order-options" id="order-options-${id}" role="listbox" aria-label="Cafés y blends" hidden></ul>
+      </div>
+      <input data-order-kg inputmode="decimal" autocomplete="off" aria-label="Cantidad en kg" value="${quantity === null ? '' : preciseKg.format(quantity)}">
+      <button type="button" class="remove" data-remove-order-line aria-label="Quitar renglón" title="Quitar renglón">×</button>
+    </div>`);
+  return orderLines.lastElementChild.querySelector('[data-order-product]');
+}
+
+function openOrderDialog(index = null) {
+  const order = index === null ? null : orders[index];
+  if (!order && !state.products.length) return notice('Agregá cafés o blends en Configuración para cargar un pedido.');
+  selectedOrder = index;
+  $('#order-form').reset();
+  $('#order-name').value = order?.name ?? '';
+  $('#order-title').textContent = order ? 'Editar pedido' : 'Cargar pedido';
+  $('#submit-order').textContent = order ? 'Guardar pedido' : 'Agregar pedido';
+  orderLines.replaceChildren();
+  orderError.textContent = '';
+  orderLineId = 0;
+  for (const {productId, quantity} of order?.lines ?? []) addOrderLine(productName(productId), quantity);
+  if (!orderLines.children.length) addOrderLine();
+  orderDialog.showModal();
+  $('#order-name').focus();
+}
+
+function orderMatches(text) {
+  const normalize = name => name.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+  const query = text.trim().toLowerCase();
+  const words = normalize(query).split(/\s+/);
+  const matches = state.products.flatMap(({name}, index) => {
+    const searchable = normalize(name);
+    return words.every(word => searchable.includes(word)) ? [{name, index}] : [];
+  });
+  const exact = matches.find(({name}) => name.trim().toLowerCase() === query);
+  return {matches, preferred: exact ?? (query && matches.length === 1 ? matches[0] : undefined)};
+}
+
+function orderOptions(search) {
+  return document.getElementById(search.getAttribute('aria-controls'));
+}
+
+function activeOrderOption(search) {
+  return document.getElementById(search.getAttribute('aria-activedescendant'));
+}
+
+function setActiveOrderOption(search, option) {
+  activeOrderOption(search)?.setAttribute('aria-selected', 'false');
+  if (option) {
+    option.setAttribute('aria-selected', 'true');
+    search.setAttribute('aria-activedescendant', option.id);
+    const list = option.parentElement;
+    const top = option.offsetTop;
+    const bottom = top + option.offsetHeight;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+  } else {
+    search.removeAttribute('aria-activedescendant');
+  }
+}
+
+function showOrderOptions(search) {
+  const {matches, preferred} = orderMatches(search.value);
+  const list = orderOptions(search);
+  list.innerHTML = matches.map(({index, name}) =>
+    `<li id="${list.id}-${index}" role="option" aria-selected="false" data-order-option="${index}">${esc(name)}</li>`
+  ).join('') || '<li role="option" aria-disabled="true">Sin coincidencias</li>';
+  list.hidden = false;
+  const field = search.getBoundingClientRect();
+  const body = search.closest('.order-dialog-body').getBoundingClientRect();
+  const below = body.bottom - field.bottom;
+  const above = field.top - body.top;
+  const opensAbove = below < Math.min(list.scrollHeight + 5, 154) && above > below;
+  list.classList.toggle('order-options-above', opensAbove);
+  list.style.setProperty('--available-space', `${Math.max(0, (opensAbove ? above : below) - 5)}px`);
+  list.scrollTop = 0;
+  search.setAttribute('aria-expanded', 'true');
+  const option = preferred ? document.getElementById(`${list.id}-${preferred.index}`) : null;
+  setActiveOrderOption(search, option);
+}
+
+function closeOrderOptions(search) {
+  orderOptions(search).hidden = true;
+  search.setAttribute('aria-expanded', 'false');
+  setActiveOrderOption(search, null);
+}
+
+function selectOrderOption(search, option) {
+  search.value = state.products[Number(option.dataset.orderOption)].name;
+  search.removeAttribute('aria-invalid');
+  orderError.textContent = '';
+  closeOrderOptions(search);
+  search.closest('.order-line').querySelector('[data-order-kg]').focus();
+}
+
+function orderLineError(field, message) {
+  field.setAttribute('aria-invalid', 'true');
+  field.focus();
+  throw new Error(message);
+}
+
+function readOrderLine(row) {
+  const search = row.querySelector('[data-order-product]');
+  const kg = row.querySelector('[data-order-kg]');
+  if (!search.value.trim() && !kg.value.trim()) return null;
+  const {preferred} = orderMatches(search.value);
+  if (!preferred) orderLineError(search, 'Elegí un café o blend de la lista.');
+  let quantity;
+  try {
+    quantity = numeric(kg.value);
+  } catch (err) {
+    orderLineError(kg, err.message);
+  }
+  if (quantity === 0) orderLineError(kg, 'Ingresá una cantidad en kg mayor que cero.');
+  return {productId: state.products[preferred.index].id, quantity};
+}
+
+orderLines.addEventListener('focusin', e => {
+  if (e.target.matches('[data-order-product]')) showOrderOptions(e.target);
+});
+
+orderLines.addEventListener('focusout', e => {
+  if (e.target.matches('[data-order-product]')) closeOrderOptions(e.target);
+});
+
+orderLines.addEventListener('input', e => {
+  e.target.removeAttribute('aria-invalid');
+  orderError.textContent = '';
+  if (e.target.matches('[data-order-product]')) showOrderOptions(e.target);
+});
+
+orderLines.addEventListener('mousedown', e => {
+  if (e.target.closest('[data-order-option]')) e.preventDefault();
+});
+
+orderLines.addEventListener('click', e => {
+  const row = e.target.closest('.order-line');
+  if (!row) return;
+  const option = e.target.closest('[data-order-option]');
+  if (option) {
+    selectOrderOption(row.querySelector('[data-order-product]'), option);
+  } else if (e.target.matches('[data-order-product]') && orderOptions(e.target).hidden) {
+    showOrderOptions(e.target);
+  } else if (e.target.closest('[data-remove-order-line]')) {
+    const neighbor = row.nextElementSibling ?? row.previousElementSibling;
+    row.remove();
+    orderError.textContent = '';
+    (neighbor?.querySelector('[data-order-product]') ?? addOrderLine()).focus();
+  }
+});
+
+function handleOrderSearchKey(e) {
+  const search = e.target;
+  const list = orderOptions(search);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (list.hidden) showOrderOptions(search);
+    const options = Array.from(list.querySelectorAll('[data-order-option]'));
+    if (!options.length) return;
+    const index = options.indexOf(activeOrderOption(search));
+    const step = e.key === 'ArrowDown' ? 1 : -1;
+    const nextIndex = index < 0 && step < 0 ? options.length - 1 : (index + step + options.length) % options.length;
+    const option = options[nextIndex];
+    setActiveOrderOption(search, option);
+  } else if (e.key === 'Escape' && !list.hidden) {
+    e.preventDefault();
+    closeOrderOptions(search);
+  } else if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+    const option = activeOrderOption(search);
+    if (option) {
+      e.preventDefault();
+      selectOrderOption(search, option);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (list.hidden) showOrderOptions(search);
+    }
+  }
+}
+
+orderLines.addEventListener('keydown', e => {
+  if (e.isComposing) return;
+  if (e.target.matches('[data-order-product]')) return handleOrderSearchKey(e);
+  if (!e.target.matches('[data-order-kg]') || (e.key !== 'Enter' && (e.key !== 'Tab' || e.shiftKey))) return;
+  if (e.key === 'Enter') e.preventDefault();
+  const row = e.target.parentElement;
+  if (row.nextElementSibling && e.key === 'Tab') return;
+  if (!e.target.value.trim() || !row.querySelector('[data-order-product]').value.trim()) return;
+  e.preventDefault();
+  const next = row.nextElementSibling?.querySelector('[data-order-product]') ?? addOrderLine();
+  next.focus();
+});
+
+$('#add-order-line').onclick = () => addOrderLine().focus();
+function cancelOrderEdit() {
+  orderDialog.close();
+  if (selectedOrder !== null) showOrderDetail(selectedOrder);
+}
+$('#cancel-order').onclick = cancelOrderEdit;
+orderDialog.addEventListener('cancel', e => {
+  if (selectedOrder === null) return;
+  e.preventDefault();
+  cancelOrderEdit();
+});
+$('#order-form').onsubmit = e => {
+  e.preventDefault();
+  try {
+    const lines = Array.from(orderLines.children, readOrderLine).filter(Boolean);
+    if (selectedOrder === null && !lines.length) throw new Error('Agregá al menos un café o blend con su cantidad.');
+    const next = orders.slice();
+    const index = selectedOrder ?? next.length;
+    next[index] = {name: $('#order-name').value.trim(), lines};
+    const updated = validateOrders(next, state);
+    totalsStale ||= JSON.stringify(orders[index]) !== JSON.stringify(updated[index]);
+    orders = updated;
+    save('Pedido guardado');
+    orderDialog.close();
+    notice();
+    render();
+    if (selectedOrder === null) $('#load-order').focus();
+    else showOrderDetail(selectedOrder);
+  } catch (err) {
+    orderError.textContent = err.message;
   }
 };
 
@@ -457,7 +779,7 @@ $('#export').onclick = () => {
     notice('Corregí los valores marcados y guardá los cambios de configuración antes de exportar.');
     return;
   }
-  const blob = new Blob([JSON.stringify({...state, roast}, null, 2)], {type: 'application/json'});
+  const blob = new Blob([JSON.stringify(planningBackup(), null, 2)], {type: 'application/json'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -474,7 +796,7 @@ $('#file').onchange = async e => {
     if (file.size > 10e6) throw new Error('El respaldo supera el tamaño permitido.');
     const restored = restorePlanning(JSON.parse(await file.text()));
     if (!confirm('Importar reemplazará toda la planificación actual, incluidos los cambios sin guardar. ¿Continuar?')) return;
-    ({planning: state, roast} = restored);
+    ({planning: state, roast, orders, totalsStale} = restored);
     save();
     dirty = false;
     draft = structuredClone(state);
@@ -503,7 +825,7 @@ async function loadInitialData() {
 }
 
 try {
-  ({planning: state, roast} = restorePlanning(await loadInitialData()));
+  ({planning: state, roast, orders, totalsStale} = restorePlanning(await loadInitialData()));
   $('#saved').textContent = 'Datos iniciales cargados';
   let saved;
   try {
@@ -516,8 +838,8 @@ try {
   } else if (saved) {
     try {
       const data = JSON.parse(saved);
-      ({planning: state, roast} = restorePlanning(data));
-      if (Object.hasOwn(data, 'roast')) $('#saved').textContent = 'Planificación recuperada';
+      ({planning: state, roast, orders, totalsStale} = restorePlanning(data));
+      if (Object.hasOwn(data, 'roast') && Object.hasOwn(data, 'orders')) $('#saved').textContent = 'Planificación recuperada';
       else save('Planificación recuperada');
     } catch {
       notice('El guardado local no se pudo leer. Se muestran los datos iniciales.');
