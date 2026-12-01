@@ -78,7 +78,10 @@ function ordersView() {
   return `<section class="panel order-overview" aria-labelledby="orders-heading">
     <div class="panel-head">
       <h2 id="orders-heading">Pedidos</h2>
-      <button id="load-order" class="primary">+ Cargar pedido</button>
+      <div class="actions">
+        <button id="clear-orders"${orders.length ? '' : ' disabled'}>Limpiar pedidos</button>
+        <button id="load-order" class="primary">+ Cargar pedido</button>
+      </div>
     </div>
     ${rows ? `<ul class="order-list" role="list">${rows}</ul>` : '<p class="order-empty">Todavía no hay pedidos.</p>'}
   </section>
@@ -471,6 +474,14 @@ $('#content').addEventListener('click', e => {
       $('#order-totals').hidden = !totalsOpen;
     } else if (b.id === 'load-order') {
       openOrderDialog();
+    } else if (b.id === 'clear-orders') {
+      if (!confirm('¿Borrar todos los pedidos guardados?')) return;
+      orders = [];
+      totalsStale = true;
+      save('Pedidos borrados');
+      notice();
+      render();
+      $('#load-order').focus();
     } else if (b.dataset.viewOrder !== undefined) {
       showOrderDetail(Number(b.dataset.viewOrder));
     } else if (b.id === 'regenerate-totals') {
