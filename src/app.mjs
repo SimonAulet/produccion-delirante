@@ -423,7 +423,6 @@ $('#content').addEventListener('click', e => {
       $('#destination-name').focus();
     } else if (b.dataset.remove !== undefined) {
       const index = Number(b.dataset.remove);
-      if (!confirm(`¿Quitar ${state.destinations[index]} y todas sus cantidades de esta planificación?`)) return;
       const next = structuredClone(state);
       next.destinations.splice(index, 1);
       next.products.forEach(p => p.orders.splice(index, 1));
