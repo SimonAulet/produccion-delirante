@@ -1301,7 +1301,8 @@ $('#order-form').onsubmit = e => {
   e.preventDefault();
   try {
     const lines = Array.from(orderLines.children, readOrderLine).filter(Boolean);
-    if (selectedOrder === null && !lines.length) throw new Error('Agregá al menos un café o blend con su cantidad.');
+    const isNew = selectedOrder === null;
+    if (isNew && !lines.length) throw new Error('Agregá al menos un café o blend con su cantidad.');
     const next = orders.slice();
     const index = selectedOrder ?? next.length;
     next[index] = {name: $('#order-name').value.trim(), lines};
@@ -1310,10 +1311,10 @@ $('#order-form').onsubmit = e => {
     orders = updated;
     save('Pedido guardado');
     orderDialog.close();
+    selectedOrder = null;
     notice();
     render();
-    if (selectedOrder === null) $('#load-order').focus();
-    else showOrderDetail(selectedOrder);
+    $(isNew ? '#load-order' : `[data-view-order="${index}"]`).focus();
   } catch (err) {
     orderError.textContent = err.message;
   }
