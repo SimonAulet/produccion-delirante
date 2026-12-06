@@ -4,30 +4,50 @@
 <body>
 <header class="top"><a class="brand" href="#pedidos" aria-label="Café Delirante · Pedidos"><img class="brand-logo" src="../logo.png" alt="Café Delirante"></a><div class="storage"><span id="saved" role="status">Cargando datos…</span><small id="storage-hint">Guardado en este navegador</small></div><div class="backup"><button id="export">Exportar respaldo</button><button id="import">Importar</button><input id="file" type="file" accept="application/json,.json" hidden></div></header>
 <main>
-<section id="production-summary" class="production-summary" aria-label="Resumen de pedidos y stock de café tostado" hidden>
-  <div class="card"><span class="label">Cantidad de pedidos</span><strong id="summary-count"></strong></div>
-  <div class="card"><span class="label">Kg pedidos</span><strong id="summary-orders"></strong></div>
-  <div class="card"><span class="label">Kg en stock</span><strong id="summary-stock"></strong></div>
-  <div class="card accent"><span class="label">Kg a tostar</span><strong id="summary-roast"></strong></div>
-</section>
-<section id="roast-summary" class="production-summary roast-summary" aria-label="Resumen del plan de tueste" hidden>
-  <div class="card"><span class="label">Bachas equivalentes</span><strong id="summary-batches"></strong></div>
-  <div class="card accent"><span class="label">Kg de verde a tostar</span><strong id="summary-green"></strong></div>
-</section>
-<div class="intro"><div><h1>Producción Delirante</h1><p>Cargá las cantidades. Revisá cuánto hace falta producir.</p></div><div class="source">Datos iniciales de la planilla<strong>20 nov 2026</strong></div></div>
+<div class="planning-summary">
+  <div class="planning-status">
+    <span>Hoy <strong id="summary-today"></strong></span>
+    <span>Lote general <strong id="summary-general-lot">Sin cargar</strong></span>
+  </div>
+  <section id="production-summary" class="production-summary" aria-label="Resumen de pedidos y stock de café tostado" hidden>
+    <div class="card"><span class="label">Cantidad de pedidos</span><strong id="summary-count"></strong></div>
+    <div class="card"><span class="label">Kg pedidos</span><strong id="summary-orders"></strong></div>
+    <div class="card"><span class="label">Kg en stock</span><strong id="summary-stock"></strong></div>
+    <div class="card accent"><span class="label">Kg a tostar</span><strong id="summary-roast"></strong></div>
+  </section>
+  <section id="roast-summary" class="production-summary roast-summary" aria-label="Resumen del plan de tueste" hidden>
+    <div class="card"><span class="label">Bachas equivalentes</span><strong id="summary-batches"></strong></div>
+    <div class="card accent"><span class="label">Kg de verde a tostar</span><strong id="summary-green"></strong></div>
+  </section>
+</div>
+<div class="intro"><h1>Producción Delirante</h1><p>Cargá las cantidades. Revisá cuánto hace falta producir.</p></div>
 <div class="workspace">
   <nav class="section-nav" aria-label="Secciones">
     <button data-tab="pedidos" class="active">Pedidos y stock</button>
-    <div class="stock-nav" role="group" aria-label="Stock">
+    <div class="section-subnav" role="group" aria-label="Stock">
       <button data-tab="stock">Stock actual</button>
       <button data-tab="target">Stock necesario</button>
     </div>
     <button data-tab="tueste">Tueste</button>
+    <div class="section-subnav" role="group" aria-label="Tueste">
+      <button data-tab="roast-lots">Lotes y fechas</button>
+    </div>
     <button data-tab="config">Configuración</button>
   </nav>
   <div class="workspace-content"><div id="notice" role="alert" hidden></div><section id="content" aria-live="off"></section></div>
 </div>
 <footer><span>Una planificación · Stock manual · Sin sincronización entre dispositivos</span></footer></main>
+<dialog id="add-lot-dialog" aria-labelledby="add-lot-title">
+  <form id="add-lot-form" method="dialog">
+    <h2 id="add-lot-title">Agregar lote</h2>
+    <label>Nombre del lote<input name="lot-name" maxlength="100" autocomplete="off" required></label>
+    <p id="add-lot-error" role="alert" hidden></p>
+    <div class="actions">
+      <button id="cancel-add-lot" type="button">Cancelar</button>
+      <button class="primary" type="submit">Agregar lote</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="destination-dialog" aria-labelledby="destination-title"><form method="dialog" id="destination-form"><h2 id="destination-title">Agregar columna vacía</h2><label>Nombre del pedido<input id="destination-name" maxlength="100" required autocomplete="off"></label><p id="destination-error" role="alert"></p><div class="actions"><button type="button" id="cancel-destination">Cancelar</button><button class="primary" type="submit">Agregar</button></div></form></dialog>
 <dialog id="order-detail-dialog" aria-labelledby="order-detail-title">
   <h2 id="order-detail-title"></h2>

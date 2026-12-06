@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,rebuildOrderGrid,replaceCurrentStock} from './src/model.mjs';
-const seed=JSON.parse(fs.readFileSync(new URL('./src/seed.json',import.meta.url)));
-validate(seed); const c=calculate(seed);
+import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,rebuildOrderGrid,replaceCurrentStock,productLots} from './src/model.mjs';
+const originalSeed = JSON.parse(fs.readFileSync(new URL('./src/seed.json', import.meta.url)));
+const seed = validate(originalSeed);
+const c = calculate(seed);
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} != ${b}`);
 close(c.totals.orders,120);close(c.totals.roasted,139.3);close(c.totals.green,162.178833478);
 close(c.products[9].surplus,6.4);close(c.products[9].need,0);
@@ -16,9 +17,9 @@ assert.equal(numeric('15,4'),15.4);assert.equal(numeric(''),0);assert.throws(()=
 assert.deepEqual(validate(JSON.parse(JSON.stringify(seed))),seed);
 
 const legacy = {
-  ...seed,
-  origins: seed.origins.map(({id, ...coffee}) => coffee),
-  products: seed.products.map(({id: productId, components, coffeeId, ...product}) => ({
+  ...originalSeed,
+  origins: originalSeed.origins.map(({id, ...coffee}) => coffee),
+  products: originalSeed.products.map(({id: productId, components, coffeeId, ...product}) => ({
     ...product,
     recipe: seed.origins.map(({id}) => {
       if (components) return components.find(component => component.coffeeId === id)?.share ?? 0;
@@ -34,7 +35,7 @@ assert.deepEqual(calculateRoast(migrated.planning).totals, c.totals);
 
 const changed = structuredClone(seed);
 changed.origins.reverse();
-changed.origins.push({id: 11, name: 'Nuevo café', loss: .1, batch: 8});
+changed.origins.push({id: 11, name: 'Nuevo café', loss: .1, batch: 8, lotId: 1});
 changed.products.push({id: 12, name: 'Nuevo café', stock: 0, target: 0, orders: [0, 9, 0], coffeeId: 11});
 validate(changed);
 close(calculate(changed).origins[9].roasted, 74.1);
@@ -123,4 +124,29 @@ assert.equal(suggestRoastPlan(changedNeed)[0].batches, 9);
 const afterReload = restorePlanning(JSON.parse(JSON.stringify({...added, roastPlan: manual})));
 assert.deepEqual(afterReload.roastPlan, manual);
 assert.equal(roastCards(calculateRoast(afterReload.planning).coffees, afterReload.roastPlan)[0].needsReview, true);
-console.log('OK: cálculos, pedidos, migración, respaldos y plan editable de bachas.');
+
+const oldBackup = restorePlanning({...originalSeed, roastPlan: manual, orders: migratedOrders, totalsStale: false});
+assert.deepEqual(oldBackup.planning.lots, [{id: 1, name: 'General', number: '', date: ''}]);
+assert.ok(productLots(oldBackup.planning).every(({lot}) => lot.name === 'General'));
+
+const withLots = structuredClone(oldBackup.planning);
+withLots.lots.push(
+  {id: 2, name: 'Blend D!', number: '001469', date: '2026-12-06'},
+  {id: 3, name: 'Microlote', number: '1470', date: '2026-12-07'},
+);
+withLots.lots[0].number = '1468';
+withLots.products[0].lotId = 2;
+withLots.origins[1].lotId = 3;
+const lotsAfterReload = restorePlanning(JSON.parse(JSON.stringify({...withLots, roastPlan: manual, orders: migratedOrders})));
+const lotsByProduct = new Map(productLots(lotsAfterReload.planning).map(({product, lot}) => [product.name, lot]));
+assert.equal(lotsByProduct.get('Brasil Bob-O-Link').number, '1468');
+assert.equal(lotsByProduct.get('Blend Delirante').number, '001469');
+assert.equal(lotsByProduct.get('Perú Caturra').date, '2026-12-07');
+assert.deepEqual(lotsAfterReload.roastPlan, manual);
+assert.deepEqual(calculate(lotsAfterReload.planning), c);
+assert.deepEqual(validate(replaceCurrentStock(lotsAfterReload.planning, [])).lots, withLots.lots);
+assert.throws(() => validate({...withLots, lots: withLots.lots.slice(1)}), /General/);
+assert.throws(() => validate({...withLots, lots: withLots.lots.slice(0, 2)}), /Elegí un lote/);
+assert.throws(() => validate({...withLots, lots: [...withLots.lots, {id: 4, name: 'general'}]}), /nombres únicos/);
+assert.throws(() => validate({...withLots, lots: [{...withLots.lots[0], date: '2026-02-30'}, ...withLots.lots.slice(1)]}), /fecha válida/);
+console.log('OK: cálculos, pedidos, migración, respaldos, plan editable de bachas y lotes.');

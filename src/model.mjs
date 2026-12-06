@@ -11,6 +11,7 @@ const nonnegative = n => typeof n === 'number' && Number.isFinite(n) && n >= 0;
 const validName = name => typeof name === 'string' && !!name.trim() && name.length <= 100;
 const nameKey = name => name.trim().toLowerCase();
 const validTotal = shares => Math.abs(shares.reduce((sum, share) => sum + share, 0) - 1) <= 1e-8;
+const generalLot = {id: 1, name: 'General', number: '', date: ''};
 
 function validateNames(names, label) {
   if (!names.every(validName) || new Set(names.map(nameKey)).size !== names.length) {
@@ -22,6 +23,33 @@ function validateCoffee(coffee) {
   if (!nonnegative(coffee.loss) || coffee.loss >= 1 || !nonnegative(coffee.batch) || coffee.batch === 0) {
     throw new Error(`${coffee.name}: la merma debe ser menor al 100 % y la carga mayor que cero.`);
   }
+}
+
+function validLotDate(date) {
+  if (date === '') return true;
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000')) return false;
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+}
+
+function validateLots(lots = [generalLot]) {
+  if (!Array.isArray(lots)) throw new Error('El listado de lotes no es válido.');
+  validateNames(lots.map(lot => lot?.name), 'Lotes');
+  const ids = new Set();
+  const validLots = lots.map(({id, name, number = '', date = ''}) => {
+    if (!Number.isSafeInteger(id) || id <= 0 || ids.has(id)) {
+      throw new Error('El listado de lotes contiene referencias inválidas.');
+    }
+    ids.add(id);
+    if (typeof number !== 'string' || number.length > 100) {
+      throw new Error(`${name}. Ingresá un número de lote de hasta 100 caracteres.`);
+    }
+    if (!validLotDate(date)) throw new Error(`${name}. Ingresá una fecha válida.`);
+    return {id, name, number: number.trim(), date};
+  });
+  const general = validLots.find(({id}) => id === generalLot.id);
+  if (general?.name !== generalLot.name) throw new Error('El lote General es obligatorio.');
+  return [general, ...validLots.filter(lot => lot.id !== generalLot.id)];
 }
 
 function migrateRecipes(products, origins) {
@@ -49,11 +77,14 @@ export function validate(s) {
   validateNames(destinations, 'Pedidos');
   validateNames(s.origins.map(o => o?.name), 'Cafés');
   validateNames(s.products.map(p => p?.name), 'Productos');
+  const lots = validateLots(s.lots);
+  const lotIds = new Set(lots.map(({id}) => id));
   const legacy = s.origins.length > 0 && s.origins.every(o => o.id === undefined);
   const coffeeById = new Map();
-  const origins = s.origins.map(({id, name, loss, batch}, index) => {
-    const coffee = {id: legacy ? index + 1 : id, name, loss, batch};
+  const origins = s.origins.map(({id, name, loss, batch, lotId = generalLot.id}, index) => {
+    const coffee = {id: legacy ? index + 1 : id, name, loss, batch, lotId};
     validateCoffee(coffee);
+    if (!lotIds.has(lotId)) throw new Error(`${name}. Elegí un lote del listado.`);
     if (!Number.isSafeInteger(coffee.id) || coffee.id <= 0 || coffeeById.has(coffee.id)) {
       throw new Error('El listado de cafés contiene referencias inválidas.');
     }
@@ -64,7 +95,7 @@ export function validate(s) {
   const catalog = legacy ? migrateRecipes(s.products, origins) : s.products;
   const legacyProducts = catalog.every(p => p.id === undefined);
   const productIds = new Set();
-  const products = catalog.map(({id, name, stock, target, orders, coffeeId, components}, index) => {
+  const products = catalog.map(({id, name, stock, target, orders, coffeeId, components, lotId = generalLot.id}, index) => {
     if (legacyProducts) id = index + 1;
     if (!Number.isSafeInteger(id) || id <= 0 || productIds.has(id)) {
       throw new Error('El listado de productos contiene referencias inválidas.');
@@ -81,6 +112,7 @@ export function validate(s) {
       directCoffees.add(coffeeId);
       return {...orderData, coffeeId};
     }
+    if (!lotIds.has(lotId)) throw new Error(`${name}. Elegí un lote del listado.`);
     const usedCoffees = new Set();
     if (!Array.isArray(components) || !components.length || components.length > origins.length) {
       throw new Error(`${name}: agregá cafés a la receta.`);
@@ -99,9 +131,18 @@ export function validate(s) {
     if (!validTotal(recipe.map(component => component.share))) {
       throw new Error(`${name}: la receta debe sumar 100 %.`);
     }
-    return {...orderData, components: recipe};
+    return {...orderData, components: recipe, lotId};
   });
-  return {sourceDate, destinations, origins, products};
+  return {sourceDate, destinations, origins, products, lots};
+}
+
+export function productLots(planning) {
+  const lotsById = new Map(planning.lots.map(lot => [lot.id, lot]));
+  const lotByCoffee = new Map(planning.origins.map(({id, lotId}) => [id, lotId]));
+  return planning.products.map(product => ({
+    product,
+    lot: lotsById.get(product.lotId ?? lotByCoffee.get(product.coffeeId)),
+  }));
 }
 
 function ordersFromGrid(planning) {

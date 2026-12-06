@@ -1,10 +1,15 @@
-import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, rebuildOrderGrid, replaceCurrentStock} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, rebuildOrderGrid, replaceCurrentStock, productLots} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const key = 'produccion-delirante';
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
 const signedKg = new Intl.NumberFormat('es-AR', {maximumFractionDigits: 2, signDisplay: 'exceptZero'});
 const preciseKg = new Intl.NumberFormat('es-AR', {useGrouping: false, maximumSignificantDigits: 21});
+const planningTimeZone = 'America/Argentina/Buenos_Aires';
+const planningDate = new Intl.DateTimeFormat('es-AR', {dateStyle: 'medium', timeZone: planningTimeZone});
+const lotDateInput = new Intl.DateTimeFormat('es-AR', {
+  year: 'numeric', month: '2-digit', day: '2-digit', timeZone: planningTimeZone,
+});
 const raw = n => n === 0 ? '' : Number(n.toPrecision(12)).toLocaleString('es-AR', {useGrouping: false, maximumFractionDigits: 12});
 const esc = x => String(x).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 let state, roastPlan, liveRoast, orders, totalsStale, roastPlanStale, draft, tab = 'pedidos', dirty = false;
@@ -69,7 +74,13 @@ function orderWeight(order) {
   return order.lines.reduce((sum, {quantity}) => sum + quantity, 0);
 }
 
+function refreshToday() {
+  $('#summary-today').textContent = planningDate.format(new Date());
+}
+
 function refreshSummary() {
+  refreshToday();
+  $('#summary-general-lot').textContent = state.lots[0].number || 'Sin cargar';
   const inOrders = ['pedidos', 'stock', 'target'].includes(tab);
   $('#production-summary').hidden = !inOrders;
   $('#roast-summary').hidden = tab !== 'tueste' || !liveRoast;
@@ -222,6 +233,62 @@ function roastView() {
     </details>`;
 }
 
+function roastLotsView() {
+  const {year, month, day} = Object.fromEntries(lotDateInput.formatToParts().map(({type, value}) => [type, value]));
+  const today = `${year}-${month}-${day}`;
+  const productNames = new Map(state.lots.map(({id}) => [id, []]));
+  for (const {product, lot} of productLots(state)) productNames.get(lot.id).push(product.name);
+  const fields = state.lots.map(({id, name, number, date}) => {
+    const products = productNames.get(id);
+    return `<fieldset class="roast-lot">
+      <legend>${esc(name)}</legend>
+      <div class="roast-lot-inputs">
+        <label>Número de lote<input name="number-${id}" value="${esc(number)}" maxlength="100" autocomplete="off"></label>
+        <label>Fecha<input type="date" name="date-${id}" value="${esc(date || today)}" min="0001-01-01" max="9999-12-31"></label>
+      </div>
+      <p>${products.length ? `Productos asignados: ${esc(products.join(', '))}` : 'Sin productos asignados.'}</p>
+    </fieldset>`;
+  }).join('');
+  return `<section class="panel" aria-labelledby="roast-lots-title">
+    <div class="panel-head"><h2 id="roast-lots-title">Lotes y fechas</h2></div>
+    <form id="roast-lots-form">
+      ${fields}
+      <div class="actions">
+        <button id="discard-roast-lots" type="button">Descartar</button>
+        <button id="save-roast-lots" class="primary" type="submit">Guardar lotes y fechas</button>
+      </div>
+    </form>
+  </section>`;
+}
+
+$('#content').addEventListener('submit', e => {
+  if (e.target.id !== 'roast-lots-form') return;
+  e.preventDefault();
+  try {
+    const fields = new FormData(e.target);
+    const lots = state.lots.map(lot => ({
+      ...lot,
+      number: fields.get(`number-${lot.id}`),
+      date: fields.get(`date-${lot.id}`),
+    }));
+    state = validate({...state, lots});
+    dirty = false;
+    save('Lotes y fechas guardados');
+    notice();
+    render();
+    $('#save-roast-lots').focus({preventScroll: true});
+  } catch (err) {
+    notice(err.message);
+  }
+});
+
+function lotSelect(lotId, attrs, label) {
+  const options = draft.lots.map(({id, name}) =>
+    `<option value="${id}"${id === lotId ? ' selected' : ''}>${esc(name || 'Lote sin nombre')}</option>`
+  ).join('');
+  return `<select class="config-lot" ${attrs} aria-label="${esc(label)}">${options}</select>`;
+}
+
 function configCoffeeRows() {
   return draft.origins.map((coffee, index) => {
     const field = name => `data-coffee="${index}" data-field="${name}"`;
@@ -230,6 +297,7 @@ function configCoffeeRows() {
       <td>${nameInput(coffee.name, field('name'), `Nombre del café ${index + 1}`)}</td>
       <td>${input(coffee.loss * 100, field('loss'), `${name}, merma en porcentaje`)}</td>
       <td>${input(coffee.batch, field('batch'), `${name}, carga por bacha`)}</td>
+      <td>${lotSelect(coffee.lotId, `data-coffee-lot="${index}"`, `Lote de ${name}`)}</td>
       <td><button data-remove-coffee="${index}" aria-label="Quitar café ${esc(name)}">Quitar</button></td>
     </tr>`;
   }).join('');
@@ -261,12 +329,31 @@ function configBlend(blend, index) {
       ${nameInput(blend.name, `data-blend-name="${index}"`, `Nombre de ${label}`)}
       <button data-remove-blend="${index}" aria-label="Quitar blend ${esc(label)}">Quitar blend</button>
     </div>
+    <label class="blend-lot">Lote ${lotSelect(blend.lotId, `data-blend-lot="${index}"`, `Lote de ${label}`)}</label>
     <div class="blend-recipe">${rows || '<p>Agregá los cafés que forman la receta.</p>'}</div>
     <div class="blend-footer">
       <button data-add-component="${index}"${available.length ? '' : ' disabled'}>+ Agregar café a la receta</button>
       <span>Total de la receta <strong id="recipe-sum-${index}">${recipeTotal(blend)}</strong></span>
     </div>
   </div>`;
+}
+
+function configLots() {
+  const [general, ...customLots] = draft.lots;
+  const rows = customLots.map(({id, name}) => `<tr>
+    <td>${nameInput(name, `data-lot-name="${id}"`, `Nombre del lote ${name || 'nuevo'}`)}</td>
+    <td><button data-remove-lot="${id}" aria-label="Quitar lote ${esc(name || 'sin nombre')}">Quitar</button></td>
+  </tr>`).join('');
+  return `<section class="panel" aria-labelledby="config-lots-title">
+    <div class="panel-head">
+      <h2 id="config-lots-title">Lotes</h2>
+      <button id="add-lot" type="button" aria-haspopup="dialog">+ Agregar lote</button>
+    </div>
+    <div class="table-wrap"><table class="lot-config-table">
+      <thead><tr><th scope="col">Nombre</th><th scope="col"><span class="sr-only">Acciones</span></th></tr></thead>
+      <tbody><tr><td>${esc(general.name)}</td><td></td></tr>${rows}</tbody>
+    </table></div>
+  </section>`;
 }
 
 function configView() {
@@ -281,8 +368,8 @@ function configView() {
       <button id="add-coffee">+ Agregar café</button>
     </div>
     <div class="table-wrap"><table class="coffee-table">
-      <thead><tr><th>Café</th><th>Merma · %</th><th>Carga por bacha · kg</th><th><span class="sr-only">Acciones</span></th></tr></thead>
-      <tbody>${configCoffeeRows() || '<tr><td colspan="4">Todavía no hay cafés.</td></tr>'}</tbody>
+      <thead><tr><th>Café</th><th>Merma · %</th><th>Carga por bacha · kg</th><th>Lote</th><th><span class="sr-only">Acciones</span></th></tr></thead>
+      <tbody>${configCoffeeRows() || '<tr><td colspan="5">Todavía no hay cafés.</td></tr>'}</tbody>
     </table></div>
   </div>
   <div class="panel">
@@ -291,7 +378,8 @@ function configView() {
       <button id="add-blend">+ Agregar blend</button>
     </div>
     ${blends || '<p class="config-empty">Todavía no hay blends.</p>'}
-  </div>`;
+  </div>
+  ${configLots()}`;
 }
 
 function render() {
@@ -305,6 +393,8 @@ function render() {
   }
   if (tab === 'tueste') {
     $('#content').innerHTML = liveRoast ? roastView() : '';
+  } else if (tab === 'roast-lots') {
+    $('#content').innerHTML = roastLotsView();
   } else {
     $('#content').innerHTML = tab === 'pedidos' ? ordersView() : tab === 'config' ? configView() : stockView();
   }
@@ -351,7 +441,7 @@ function hasInvalid() {
 function go(next) {
   if (next === tab) return;
   if (hasInvalid()) return notice('Corregí el valor marcado antes de continuar.');
-  if (dirty && !confirm('Hay cambios de configuración sin guardar. ¿Descartarlos?')) return;
+  if (dirty && !confirm('Hay cambios sin guardar. ¿Descartarlos?')) return;
   dirty = false;
   tab = next;
   notice();
@@ -367,7 +457,7 @@ $('.brand').addEventListener('click', e => {
 
 function editConfig(el) {
   dirty = true;
-  const {coffee, field, blendName, blend, component} = el.dataset;
+  const {coffee, field, blendName, blend, component, lotName} = el.dataset;
   if (coffee !== undefined) {
     const origin = draft.origins[Number(coffee)];
     if (field === 'name') {
@@ -382,6 +472,12 @@ function editConfig(el) {
     }
   } else if (blendName !== undefined) {
     draft.products[Number(blendName)].name = el.value.trim();
+  } else if (lotName !== undefined) {
+    const lot = draft.lots.find(({id}) => id === Number(lotName));
+    lot.name = el.value.trim();
+    document.querySelectorAll(`.config-lot option[value="${lot.id}"]`).forEach(option => {
+      option.textContent = lot.name || 'Lote sin nombre';
+    });
   } else if (component !== undefined) {
     const product = draft.products[Number(blend)];
     product.components[Number(component)].share = numeric(el.value) / 100;
@@ -418,6 +514,8 @@ $('#content').addEventListener('input', e => {
       refreshGrid();
     } else if (el.dataset.roastBatches !== undefined) {
       editRoastCard(el);
+    } else if (tab === 'roast-lots') {
+      dirty = true;
     } else {
       editConfig(el);
     }
@@ -431,6 +529,14 @@ $('#content').addEventListener('input', e => {
 
 $('#content').addEventListener('change', e => {
   const el = e.target;
+  if (el.matches('.config-lot')) {
+    const {coffeeLot, blendLot} = el.dataset;
+    const product = coffeeLot === undefined ? draft.products[Number(blendLot)] : draft.origins[Number(coffeeLot)];
+    product.lotId = Number(el.value);
+    dirty = true;
+    if (!hasInvalid()) notice();
+    return;
+  }
   if (!el.matches('[data-select-coffee]')) return;
   const {blend, component} = el.dataset;
   const row = draft.products[Number(blend)].components[Number(component)];
@@ -511,12 +617,43 @@ function confirmProductRemoval(product) {
   return confirm(`Al guardar, se quitará ${product.name} de la grilla junto con sus cantidades y su stock. ¿Continuar?`);
 }
 
+const addLotDialog = $('#add-lot-dialog');
+const addLotForm = $('#add-lot-form');
+const addLotError = $('#add-lot-error');
+
+function openAddLot() {
+  addLotForm.reset();
+  addLotError.hidden = true;
+  addLotDialog.showModal();
+  addLotForm.elements['lot-name'].focus();
+}
+
+$('#cancel-add-lot').onclick = () => addLotDialog.close();
+addLotForm.onsubmit = e => {
+  e.preventDefault();
+  const name = addLotForm.elements['lot-name'].value.trim();
+  const duplicate = draft.lots.some(lot => lot.name.toLowerCase() === name.toLowerCase());
+  if (!name || duplicate) {
+    addLotError.textContent = duplicate ? 'Ya hay un lote con ese nombre.' : 'Ingresá un nombre para el lote.';
+    addLotError.hidden = false;
+    return;
+  }
+  const id = availableId([...state.lots, ...draft.lots]);
+  draft.lots.push({id, name, number: '', date: ''});
+  dirty = true;
+  addLotDialog.close();
+  notice();
+  render();
+  $(`[data-lot-name="${id}"]`).focus({preventScroll: true});
+};
+
 function editCatalog(button) {
-  const {removeCoffee, removeBlend, addComponent, removeComponent, blend} = button.dataset;
+  const {removeCoffee, removeBlend, addComponent, removeComponent, blend, removeLot} = button.dataset;
+  const generalLotId = draft.lots[0].id;
   let focus;
   if (button.id === 'add-coffee') {
     const id = availableId([...state.origins, ...draft.origins]);
-    const index = draft.origins.push({id, name: '', loss: 0, batch: 0}) - 1;
+    const index = draft.origins.push({id, name: '', loss: 0, batch: 0, lotId: generalLotId}) - 1;
     addProduct({coffeeId: id});
     focus = `[data-coffee="${index}"][data-field="name"]`;
   } else if (removeCoffee !== undefined) {
@@ -530,7 +667,7 @@ function editCatalog(button) {
     draft.origins.splice(Number(removeCoffee), 1);
     draft.products = draft.products.filter(p => p.coffeeId !== coffee.id);
   } else if (button.id === 'add-blend') {
-    addProduct({components: []});
+    addProduct({components: [], lotId: generalLotId});
     focus = `[data-blend-name="${draft.products.length - 1}"]`;
   } else if (removeBlend !== undefined) {
     const index = Number(removeBlend);
@@ -545,6 +682,17 @@ function editCatalog(button) {
     focus = `[data-select-coffee][data-blend="${addComponent}"][data-component="${row}"]`;
   } else if (removeComponent !== undefined) {
     draft.products[Number(blend)].components.splice(Number(removeComponent), 1);
+  } else if (button.id === 'add-lot') {
+    return openAddLot();
+  } else if (removeLot !== undefined) {
+    const id = Number(removeLot);
+    if (id === generalLotId) return;
+    const assigned = [...draft.origins, ...draft.products].find(({lotId}) => lotId === id);
+    if (assigned) return notice(`Asignale otro lote a ${assigned.name || 'ese producto'} antes de quitar este lote.`);
+    const lot = draft.lots.find(lot => lot.id === id);
+    if (!confirm(`¿Quitar el lote «${lot.name}»? El cambio se aplica al guardar la configuración.`)) return;
+    draft.lots = draft.lots.filter(lot => lot.id !== id);
+    focus = '#add-lot';
   } else return;
   dirty = true;
   notice();
@@ -576,12 +724,13 @@ function deleteOrders(remaining, message) {
 $('#content').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
-  if (b.id === 'discard-config') {
-    if (dirty && !confirm('¿Descartar los cambios de configuración sin guardar?')) return;
-    draft = structuredClone(state);
+  if (b.id === 'discard-config' || b.id === 'discard-roast-lots') {
+    if (dirty && !confirm('¿Descartar los cambios sin guardar?')) return;
+    if (tab === 'config') draft = structuredClone(state);
     dirty = false;
     notice();
     render();
+    $(`#${b.id}`).focus({preventScroll: true});
     return;
   }
   if (!b.hasAttribute('data-regenerate') && hasInvalid()) return notice('Corregí el valor marcado antes de continuar.');
@@ -941,7 +1090,7 @@ $('#order-form').onsubmit = e => {
 
 $('#export').onclick = () => {
   if (hasInvalid() || dirty) {
-    notice('Corregí los valores marcados y guardá los cambios de configuración antes de exportar.');
+    notice('Corregí los valores marcados y guardá los cambios antes de exportar.');
     return;
   }
   const blob = new Blob([JSON.stringify(planningBackup(), null, 2)], {type: 'application/json'});
@@ -1012,6 +1161,7 @@ try {
     }
   }
   render();
+  setInterval(refreshToday, 60_000);
 } catch (err) {
   notice(err.message);
   $('#content').innerHTML = '<div class="empty">No se pudo abrir la planificación. Volvé a abrir el archivo.</div>';
