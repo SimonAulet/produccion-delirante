@@ -12,8 +12,10 @@ Abrí un pedido de la lista para ver sus renglones. Usá **Editar pedido → Gua
 
 ## Actualizar la grilla y el stock
 
-- Abrí **Ver totales**. Cargá el **Stock actual** por producto en kg de tostado y, si corresponde, el **Stock necesario** que querés conservar tras cubrir los pedidos. Una celda vacía vale cero.
-- Podés editar celdas, pegar bloques de números o usar **+ Agregar columna vacía**. La **×** quita una columna de la grilla.
+- En **Pedidos y stock → Ver totales**, los blends aparecen arriba. Podés editar las cantidades de los pedidos, pegar bloques de números o usar **+ Agregar columna vacía**. La **×** quita una columna.
+- En el menú izquierdo, abrí **Stock actual** para editar los kg que tenés de cada producto. **Ingresar stock actual** abre una carga desde cero con el mismo buscador de cafés y blends que los pedidos. Al guardar, los productos omitidos quedan en cero.
+- En **Stock necesario**, editá los kg que querés conservar tras cubrir los pedidos. La planilla abre con el último valor guardado. En ambos editores, una celda vacía vale cero.
+- La grilla de totales muestra ambos stocks y los conserva al regenerar los pedidos.
 - **Totales de pedidos desactualizados** aparece cuando agregás, editás o borrás un pedido guardado. Los cambios directos en la grilla se reflejan en el cálculo de tueste.
 - Usá **regenerar** en ese aviso o **Tueste → Ver cálculo de tueste → Regenerar**. Ambas acciones reemplazan las columnas y cantidades editadas a mano por los pedidos guardados, y vuelven a proponer las bachas.
 

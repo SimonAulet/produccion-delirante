@@ -1,4 +1,4 @@
-import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, rebuildOrderGrid} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, rebuildOrderGrid, replaceCurrentStock} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const key = 'produccion-delirante';
@@ -35,11 +35,11 @@ function save(message = 'Cambios guardados') {
   }
 }
 
-function commitGrid(next) {
+function commitGrid(next, message) {
   const planning = validate(next);
   calculate(planning);
   state = planning;
-  save();
+  save(message);
 }
 
 function regeneratePlanning() {
@@ -64,7 +64,8 @@ function orderWeight(order) {
 }
 
 function refreshSummary() {
-  $('#production-summary').hidden = tab !== 'pedidos';
+  const inOrders = ['pedidos', 'stock', 'target'].includes(tab);
+  $('#production-summary').hidden = !inOrders;
   $('#roast-summary').hidden = tab !== 'tueste' || !liveRoast;
   if (tab === 'tueste' && liveRoast) {
     const batches = liveRoast.coffees.reduce((sum, coffee) => sum + coffee.batches, 0);
@@ -72,7 +73,7 @@ function refreshSummary() {
     $('#summary-green').textContent = fmt(liveRoast.totals.green);
     return;
   }
-  if (tab !== 'pedidos') return;
+  if (!inOrders) return;
   const orderedKg = orders.reduce((sum, order) => sum + orderWeight(order), 0);
   const stockKg = state.products.reduce((sum, {stock}) => sum + stock, 0);
   $('#summary-count').textContent = fmt(orders.length);
@@ -109,16 +110,21 @@ function ordersView() {
   <div id="order-totals"${totalsOpen ? '' : ' hidden'}>${orderGrid()}</div>`;
 }
 
+function gridProducts(products = state.products) {
+  return [...products.filter(product => product.components), ...products.filter(product => !product.components)];
+}
+
 function orderGrid() {
-  const balances = orderBalances(state);
-  const columns = ['Stock actual', 'Stock necesario', ...state.destinations];
+  const products = gridProducts();
+  const balances = orderBalances({products});
   const destinations = state.destinations.map((d, j) =>
     `<th>${esc(d)}<button class="remove" data-remove="${j}" aria-label="Quitar destino ${esc(d)}" title="Quitar destino">×</button></th>`
   ).join('');
-  const rows = state.products.map((p, i) => `<tr>
+  const rows = products.map((p, i) => `<tr>
     <td>${esc(p.name)}</td>
-    ${[p.stock, p.target, ...p.orders].map((v, j) =>
-      `<td>${input(v, `data-row="${i}" data-col="${j}"`, `${p.name}, ${columns[j]}`)}</td>`
+    <td>${fmt(p.stock)}</td><td>${fmt(p.target)}</td>
+    ${p.orders.map((v, j) =>
+      `<td>${input(v, `data-row="${i}" data-col="${j}"`, `${p.name}, ${state.destinations[j]}`)}</td>`
     ).join('')}
     <td class="computed" id="need-${i}">${fmt(balances[i].need)}</td>
     <td class="surplus" id="surplus-${i}">${balances[i].surplus ? fmt(balances[i].surplus) : '—'}</td>
@@ -133,10 +139,31 @@ function orderGrid() {
       </div>
       <div class="table-wrap"><table id="orders-table">
         <thead><tr><th>Producto</th><th>Stock actual</th><th>Stock necesario</th>${destinations}<th>Falta producir</th><th>Excedente</th></tr></thead>
-        <tbody>${rows || `<tr><td colspan="${columns.length + 3}">Agregá cafés o blends desde Configuración.</td></tr>`}</tbody>
+        <tbody>${rows || `<tr><td colspan="${state.destinations.length + 5}">Agregá cafés o blends desde Configuración.</td></tr>`}</tbody>
       </table></div>
       <div class="hint">Stock necesario = cantidad que querés conservar después de cubrir los pedidos. Usá Tab o Enter para navegar y pegá bloques numéricos desde la planilla.</div>
     </div>`;
+}
+
+function stockView() {
+  const current = tab === 'stock';
+  const title = current ? 'Stock actual' : 'Stock necesario';
+  const hint = current ? 'Café tostado disponible, en kg.' : 'Kg de café tostado que querés conservar después de cubrir los pedidos.';
+  const products = gridProducts();
+  const rows = products.map((product, row) => `<tr>
+    <td>${esc(product.name)}</td>
+    <td>${input(product[tab], `data-row="${row}" data-col="0"`, `${product.name}, ${title}`)}</td>
+  </tr>`).join('');
+  return `<section class="panel stock-panel" aria-labelledby="stock-heading">
+    <div class="panel-head">
+      <div><h2 id="stock-heading">${title}</h2><p>${hint}</p></div>
+      ${current && rows ? '<button id="load-stock" class="primary" type="button">Ingresar stock actual</button>' : ''}
+    </div>
+    ${rows ? `<div class="table-wrap"><table>
+      <thead><tr><th>Producto</th><th>Kg</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>` : '<p class="config-empty">Agregá cafés o blends desde Configuración.</p>'}
+  </section>`;
 }
 
 function roastCard(coffee) {
@@ -269,7 +296,7 @@ function render() {
       notice(err.message);
     }
   } else {
-    $('#content').innerHTML = tab === 'pedidos' ? ordersView() : configView();
+    $('#content').innerHTML = tab === 'pedidos' ? ordersView() : tab === 'config' ? configView() : stockView();
   }
   refreshSummary();
   document.querySelectorAll('[data-tab]').forEach(b => {
@@ -281,17 +308,17 @@ function render() {
 
 function refreshGrid() {
   refreshSummary();
-  const balances = orderBalances(state);
+  if (tab !== 'pedidos') return;
+  const balances = orderBalances({products: gridProducts()});
   balances.forEach(({need, surplus}, index) => {
     $(`#need-${index}`).textContent = fmt(need);
     $(`#surplus-${index}`).textContent = surplus ? fmt(surplus) : '—';
   });
 }
 
-function setCell(s, row, col, value) {
-  if (col === 0) s.products[row].stock = value;
-  else if (col === 1) s.products[row].target = value;
-  else s.products[row].orders[col - 2] = value;
+function setCell(product, col, value) {
+  if (tab === 'pedidos') product.orders[col] = value;
+  else product[tab] = value;
 }
 
 function hasInvalid() {
@@ -361,7 +388,8 @@ $('#content').addEventListener('input', e => {
   try {
     if (el.dataset.row !== undefined) {
       const next = structuredClone(state);
-      setCell(next, Number(el.dataset.row), Number(el.dataset.col), numeric(el.value));
+      const product = gridProducts(next.products)[Number(el.dataset.row)];
+      setCell(product, Number(el.dataset.col), numeric(el.value));
       commitGrid(next);
       refreshGrid();
     } else if (el.dataset.roastBatches !== undefined) {
@@ -402,11 +430,13 @@ $('#content').addEventListener('paste', e => {
   try {
     const rows = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').map(r => r.split('\t').map(numeric));
     const row = Number(el.dataset.row), col = Number(el.dataset.col);
-    if (row + rows.length > state.products.length || rows.some(values => col + values.length > state.destinations.length + 2)) {
-      throw new Error('El bloque excede la grilla editable. Agregá destinos si hace falta.');
+    const width = tab === 'pedidos' ? state.destinations.length : 1;
+    if (row + rows.length > state.products.length || rows.some(values => col + values.length > width)) {
+      throw new Error('El bloque excede la grilla editable.');
     }
     const next = structuredClone(state);
-    rows.forEach((values, i) => values.forEach((v, j) => setCell(next, row + i, col + j, v)));
+    const products = gridProducts(next.products);
+    rows.forEach((values, i) => values.forEach((v, j) => setCell(products[row + i], col + j, v)));
     commitGrid(next);
     notice();
     render();
@@ -551,6 +581,8 @@ $('#content').addEventListener('click', e => {
       $('#order-totals').hidden = !totalsOpen;
     } else if (b.id === 'load-order') {
       openOrderDialog();
+    } else if (b.id === 'load-stock') {
+      openOrderDialog({stock: true});
     } else if (b.id === 'clear-orders') {
       if (!confirm('¿Borrar todos los pedidos guardados?')) return;
       deleteOrders([], 'Pedidos borrados');
@@ -604,6 +636,7 @@ const orderLines = $('#order-lines');
 const orderError = $('#order-error');
 let orderLineId = 0;
 let selectedOrder = null;
+let loadingStock = false;
 
 function productName(productId) {
   return state.products.find(({id}) => id === productId).name;
@@ -624,7 +657,7 @@ function showOrderDetail(index) {
 $('#close-order-detail').onclick = () => orderDetail.close();
 $('#edit-order').onclick = () => {
   orderDetail.close();
-  openOrderDialog(selectedOrder);
+  openOrderDialog({index: selectedOrder});
 };
 $('#delete-order').onclick = () => {
   const index = selectedOrder;
@@ -651,21 +684,26 @@ function addOrderLine(name = '', quantity = null) {
   return orderLines.lastElementChild.querySelector('[data-order-product]');
 }
 
-function openOrderDialog(index = null) {
+function openOrderDialog({index = null, stock = false} = {}) {
   const order = index === null ? null : orders[index];
   if (!order && !state.products.length) return notice('Agregá cafés o blends en Configuración para cargar un pedido.');
   selectedOrder = index;
+  loadingStock = stock;
   $('#order-form').reset();
-  $('#order-name').value = order?.name ?? '';
-  $('#order-title').textContent = order ? 'Editar pedido' : 'Cargar pedido';
-  $('#submit-order').textContent = order ? 'Guardar pedido' : 'Agregar pedido';
+  const name = $('#order-name');
+  name.value = order?.name ?? '';
+  name.required = !stock;
+  $('#order-name-field').hidden = stock;
+  $('#stock-replacement').hidden = !stock;
+  $('#order-title').textContent = stock ? 'Ingresar stock actual' : order ? 'Editar pedido' : 'Cargar pedido';
+  $('#submit-order').textContent = stock ? 'Guardar stock actual' : order ? 'Guardar pedido' : 'Agregar pedido';
   orderLines.replaceChildren();
   orderError.textContent = '';
   orderLineId = 0;
   for (const {productId, quantity} of order?.lines ?? []) addOrderLine(productName(productId), quantity);
   if (!orderLines.children.length) addOrderLine();
   orderDialog.showModal();
-  $('#order-name').focus();
+  (stock ? orderLines.querySelector('[data-order-product]') : name).focus();
 }
 
 function orderMatches(text) {
@@ -849,6 +887,14 @@ $('#order-form').onsubmit = e => {
   e.preventDefault();
   try {
     const lines = Array.from(orderLines.children, readOrderLine).filter(Boolean);
+    if (loadingStock) {
+      commitGrid(replaceCurrentStock(state, lines), 'Stock actual guardado');
+      orderDialog.close();
+      notice();
+      render();
+      $('#load-stock').focus();
+      return;
+    }
     const isNew = selectedOrder === null;
     if (isNew && !lines.length) throw new Error('Agregá al menos un café o blend con su cantidad.');
     const next = orders.slice();

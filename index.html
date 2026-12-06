@@ -1,8 +1,38 @@
 <!doctype html>
 <html lang="es">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>produccion-delirante</title><meta name="description" content="Pedidos, stock y cálculo de tueste de Café Delirante."><style>
-:root{font-family:Inter,Arial,sans-serif;color:#182d42;background:#f3f6f8;font-size:16px;font-synthesis:none;--ink:#182d42;--accent:#b54120;--line:#dbe2e8}*{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}button{cursor:pointer;border:1px solid #c8d2dc;border-radius:7px;background:white;color:var(--ink);padding:10px 14px;font-size:.875rem;font-weight:600}button:hover{background:#edf2f6}button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid #dc6c42;outline-offset:3px}button:disabled{opacity:.5;cursor:not-allowed}.primary{background:var(--ink);color:white;border-color:var(--ink)}.primary:hover{background:#2c4863}.top{display:flex;align-items:center;gap:28px;padding:20px 3.5%;background:white;border-bottom:1px solid var(--line)}.brand{display:block;border-radius:8px}.brand-logo{display:block;width:108px;height:auto;background:#182d42;border-radius:8px}.storage{margin-left:auto;text-align:right;font-size:.875rem}.storage small{display:block;color:#607386;font-size:.8rem;margin-top:5px}.backup{display:flex;gap:8px}main{max-width:1600px;margin:auto;padding:36px 3.5% 20px}.intro{display:flex;align-items:center;justify-content:space-between;gap:20px}.eyebrow{font-size:.75rem;letter-spacing:.14em;color:var(--accent);font-weight:800;margin:0 0 10px}h1{font-size:2rem;letter-spacing:-.045em;margin:0 0 10px}p{line-height:1.5}.intro p:not(.eyebrow){color:#52677a;margin:0}.source{text-align:right;font-size:.8rem;color:#607386}.source strong{display:block;font-size:1rem;margin-top:6px;color:var(--ink)}nav{display:flex;gap:6px;border-bottom:1px solid #ccd6de;margin-top:32px;margin-bottom:25px}nav button{border:0;border-radius:0;background:transparent;padding:14px 20px;color:#566c80;border-bottom:3px solid transparent}nav button.active{border-color:var(--accent);color:var(--accent)}nav span{margin-left:auto;align-self:center;font-size:.875rem;color:#607386}.panel{background:white;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:24px}.panel-head{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:22px 24px;border-bottom:1px solid var(--line)}h2{font-size:1.15rem;margin:0 0 6px}h3{font-size:1rem;margin:0} .panel-head p{font-size:.875rem;color:#607386;margin:0}.table-wrap{overflow:auto}table{border-collapse:separate;border-spacing:0;width:100%;text-align:right;font-size:.875rem}th{background:#f1f5f8;color:#526779;font-size:.8rem;font-weight:600;padding:14px 12px;border-bottom:1px solid var(--line);white-space:nowrap}td{border-bottom:1px solid #e9eef2;padding:10px 12px;height:54px;font-variant-numeric:tabular-nums}th:first-child,td:first-child{text-align:left;min-width:200px;position:sticky;left:0;background:white;z-index:1;padding-left:24px}th:first-child{background:#f1f5f8;z-index:2}tr:last-child td{border-bottom:0}tbody tr:hover td{background:#fafcfd}td input{width:100%;min-width:76px;max-width:105px;text-align:right;border:1px solid #d9e2ea;border-radius:5px;background:#fbfcfd;padding:8px 10px;color:var(--ink);font-size:.875rem;font-variant-numeric:tabular-nums}input:focus{outline:2px solid #c55831;outline-offset:0;background:#fff}input[aria-invalid=true]{outline:2px solid #b32c24;background:#fff0ed}.computed{font-weight:700;background:#f7f9fb;min-width:100px}.surplus{color:#35674f}.muted{color:#8795a2}.remove{border:0;background:transparent;padding:3px 5px;color:#788b9b;font-size:1rem;margin-left:5px}.remove:hover{color:#a92b20;background:#fff0ed}.hint{padding:14px 24px;background:#fafcfd;color:#607386;font-size:.8rem;border-top:1px solid var(--line);line-height:1.5}.total td{font-weight:700;border-top:2px solid #cbd5df;background:#f1f5f8!important}.actions{display:flex;gap:8px;align-items:center}.section-note{font-size:.875rem;color:#607386;margin:14px 0 22px}#notice{padding:14px 18px;margin-bottom:20px;border:1px solid #e6b5a6;background:#fff2ec;color:#8a2e18;border-radius:7px;line-height:1.5}.config-toolbar{display:flex;justify-content:space-between;gap:20px;align-items:center;margin-bottom:20px}.config-toolbar p{margin:0;color:#607386;font-size:.875rem}footer{display:flex;justify-content:space-between;gap:16px;font-size:.8rem;color:#607386;padding-top:10px}.print-date{display:none}dialog{border:1px solid var(--line);border-radius:12px;padding:28px;width:420px;max-width:95vw;color:var(--ink)}dialog::backdrop{background:#142d4266}dialog label{display:block;margin-top:22px;font-size:.875rem}dialog input{display:block;width:100%;padding:12px;margin-top:8px;border:1px solid #bdcad5;border-radius:5px}dialog .actions{justify-content:flex-end;margin-top:22px}#destination-error{color:#a22d19;font-size:.875rem}.empty{padding:60px;text-align:center}
+:root{font-family:Inter,Arial,sans-serif;color:#182d42;background:#f3f6f8;font-size:16px;font-synthesis:none;--ink:#182d42;--accent:#b54120;--line:#dbe2e8}*{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}button{cursor:pointer;border:1px solid #c8d2dc;border-radius:7px;background:white;color:var(--ink);padding:10px 14px;font-size:.875rem;font-weight:600}button:hover{background:#edf2f6}button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid #dc6c42;outline-offset:3px}button:disabled{opacity:.5;cursor:not-allowed}.primary{background:var(--ink);color:white;border-color:var(--ink)}.primary:hover{background:#2c4863}.top{display:flex;align-items:center;gap:28px;padding:20px 3.5%;background:white;border-bottom:1px solid var(--line)}.brand{display:block;border-radius:8px}.brand-logo{display:block;width:108px;height:auto;background:#182d42;border-radius:8px}.storage{margin-left:auto;text-align:right;font-size:.875rem}.storage small{display:block;color:#607386;font-size:.8rem;margin-top:5px}.backup{display:flex;gap:8px}main{max-width:1600px;margin:auto;padding:36px 3.5% 20px}.intro{display:flex;align-items:center;justify-content:space-between;gap:20px}.eyebrow{font-size:.75rem;letter-spacing:.14em;color:var(--accent);font-weight:800;margin:0 0 10px}h1{font-size:2rem;letter-spacing:-.045em;margin:0 0 10px}p{line-height:1.5}.intro p:not(.eyebrow){color:#52677a;margin:0}.source{text-align:right;font-size:.8rem;color:#607386}.source strong{display:block;font-size:1rem;margin-top:6px;color:var(--ink)}.panel{background:white;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:24px}.panel-head{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:22px 24px;border-bottom:1px solid var(--line)}h2{font-size:1.15rem;margin:0 0 6px}h3{font-size:1rem;margin:0} .panel-head p{font-size:.875rem;color:#607386;margin:0}.table-wrap{overflow:auto}table{border-collapse:separate;border-spacing:0;width:100%;text-align:right;font-size:.875rem}th{background:#f1f5f8;color:#526779;font-size:.8rem;font-weight:600;padding:14px 12px;border-bottom:1px solid var(--line);white-space:nowrap}td{border-bottom:1px solid #e9eef2;padding:10px 12px;height:54px;font-variant-numeric:tabular-nums}th:first-child,td:first-child{text-align:left;min-width:200px;position:sticky;left:0;background:white;z-index:1;padding-left:24px}th:first-child{background:#f1f5f8;z-index:2}tr:last-child td{border-bottom:0}tbody tr:hover td{background:#fafcfd}td input{width:100%;min-width:76px;max-width:105px;text-align:right;border:1px solid #d9e2ea;border-radius:5px;background:#fbfcfd;padding:8px 10px;color:var(--ink);font-size:.875rem;font-variant-numeric:tabular-nums}input:focus{outline:2px solid #c55831;outline-offset:0;background:#fff}input[aria-invalid=true]{outline:2px solid #b32c24;background:#fff0ed}.computed{font-weight:700;background:#f7f9fb;min-width:100px}.surplus{color:#35674f}.muted{color:#8795a2}.remove{border:0;background:transparent;padding:3px 5px;color:#788b9b;font-size:1rem;margin-left:5px}.remove:hover{color:#a92b20;background:#fff0ed}.hint{padding:14px 24px;background:#fafcfd;color:#607386;font-size:.8rem;border-top:1px solid var(--line);line-height:1.5}.total td{font-weight:700;border-top:2px solid #cbd5df;background:#f1f5f8!important}.actions{display:flex;gap:8px;align-items:center}.section-note{font-size:.875rem;color:#607386;margin:14px 0 22px}#notice{padding:14px 18px;margin-bottom:20px;border:1px solid #e6b5a6;background:#fff2ec;color:#8a2e18;border-radius:7px;line-height:1.5}.config-toolbar{display:flex;justify-content:space-between;gap:20px;align-items:center;margin-bottom:20px}.config-toolbar p{margin:0;color:#607386;font-size:.875rem}footer{display:flex;justify-content:space-between;gap:16px;font-size:.8rem;color:#607386;padding-top:10px}.print-date{display:none}dialog{border:1px solid var(--line);border-radius:12px;padding:28px;width:420px;max-width:95vw;color:var(--ink)}dialog::backdrop{background:#142d4266}dialog label{display:block;margin-top:22px;font-size:.875rem}dialog input{display:block;width:100%;padding:12px;margin-top:8px;border:1px solid #bdcad5;border-radius:5px}dialog .actions{justify-content:flex-end;margin-top:22px}#destination-error{color:#a22d19;font-size:.875rem}.empty{padding:60px;text-align:center}
 html { scroll-padding-top: 120px; }
+.workspace {
+  display: grid;
+  grid-template-columns: clamp(138px, 16vw, 206px) minmax(0, 1fr);
+  align-items: start;
+  gap: 22px;
+  margin-top: 26px;
+}
+.section-nav {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+}
+.section-nav button {
+  width: 100%;
+  padding: 10px 8px;
+  border: 0;
+  border-left: 3px solid transparent;
+  text-align: left;
+}
+.section-nav button.active { border-left-color: var(--accent); background: #fff4e6; color: #7c3e1e; }
+.stock-nav { display: grid; margin-left: 9px; padding-left: 4px; border-left: 1px solid var(--line); }
+.stock-nav button { font-size: .8125rem; font-weight: 500; }
+.stock-panel { max-width: 660px; }
+.stock-panel .panel-head { flex-wrap: wrap; }
+.stock-panel th:first-child, .stock-panel td:first-child { min-width: 0; position: static; }
+.stock-panel th:last-child, .stock-panel td:last-child { width: 132px; }
+#stock-replacement { margin: 0; font-size: .875rem; }
 .production-summary {
   position: sticky;
   top: 0;
@@ -263,7 +293,7 @@ html { scroll-padding-top: 120px; }
 .blend-footer { margin-top: 16px; max-width: 594px; font-size: .875rem; flex-wrap: wrap; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-@media(max-width:850px){.top{flex-wrap:wrap;gap:16px}.storage{font-size:.8rem}.backup{width:100%;justify-content:flex-end}main{padding-top:24px}.intro{align-items:flex-start}.source{display:none}h1{font-size:1.6rem}nav span{display:none}nav button{padding:14px 12px;flex:1}.panel-head{padding:18px;align-items:flex-start}.panel-head .actions{flex-wrap:wrap;justify-content:flex-end}.config-toolbar{align-items:flex-start}footer{flex-direction:column}}
+@media(max-width:850px){.top{flex-wrap:wrap;gap:16px}.storage{font-size:.8rem}.backup{width:100%;justify-content:flex-end}main{padding-top:24px}.intro{align-items:flex-start}.source{display:none}h1{font-size:1.6rem}.panel-head{padding:18px;align-items:flex-start}.panel-head .actions{flex-wrap:wrap;justify-content:flex-end}.config-toolbar{align-items:flex-start}footer{flex-direction:column}}
 @media print{@page{size:landscape;margin:12mm}body{background:white;font-size:10pt}.top,nav,.intro,.production-summary,footer,#notice,.actions,.backup,.config-toolbar,.section-note{display:none!important}main{padding:0;max-width:none}.panel{border:0;border-radius:0}.panel-head{padding:0 0 15px;border:0}.panel-head h2{font-size:18pt}.panel-head p{font-size:10pt}.print-date{display:block!important;font-size:10pt;text-align:right}.table-wrap{overflow:visible}table{font-size:10pt}th,td{padding:8px;height:auto}th:first-child,td:first-child{position:static;min-width:0;padding-left:8px}th{white-space:normal}.hint{background:white;padding:12px 0}thead{display:table-header-group}tr{break-inside:avoid}.panel{overflow:visible}}
 
 @media (max-width: 850px) {
@@ -273,6 +303,13 @@ html { scroll-padding-top: 120px; }
 }
 @media (max-width: 560px) {
   html { scroll-padding-top: 156px; }
+  .workspace { grid-template-columns: clamp(88px, 24vw, 132px) minmax(0, 1fr); gap: 8px; }
+  .section-nav { padding: 2px; }
+  .section-nav button { padding: 9px 3px; font-size: .75rem; overflow-wrap: anywhere; }
+  .stock-nav { margin-left: 3px; padding-left: 2px; }
+  .order-overview .panel-head { flex-wrap: wrap; }
+  #orders-table th:first-child, #orders-table td:first-child { min-width: 100px; padding-left: 10px; }
+  .stock-panel th:last-child, .stock-panel td:last-child { width: auto; }
   .production-summary:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .production-summary .card { padding: 8px 12px; }
   .production-summary strong { margin-top: 3px; font-size: 1.3rem; }
@@ -287,6 +324,7 @@ html { scroll-padding-top: 120px; }
 }
 @media print {
   :root { background: white; }
+  .workspace { display: block; margin: 0; }
   .roast-status { padding: 0; background: white; border: 0; color: black; }
   .roast-status span { display: none; }
   #roast-calculation, .roast-batches input { display: none; }
@@ -309,8 +347,18 @@ html { scroll-padding-top: 120px; }
   <div class="card accent"><span class="label">Kg de verde a tostar</span><strong id="summary-green"></strong></div>
 </section>
 <div class="intro"><div><h1>Producción Delirante</h1><p>Cargá las cantidades. Revisá cuánto hace falta producir.</p></div><div class="source">Datos iniciales de la planilla<strong>20 nov 2026</strong></div></div>
-<nav aria-label="Secciones"><button data-tab="pedidos" class="active">Pedidos</button><button data-tab="tueste">Tueste</button><button data-tab="config">Configuración</button><span>Cantidades en kg</span></nav>
-<div id="notice" role="alert" hidden></div><section id="content" aria-live="off"></section>
+<div class="workspace">
+  <nav class="section-nav" aria-label="Secciones">
+    <button data-tab="pedidos" class="active">Pedidos y stock</button>
+    <div class="stock-nav" role="group" aria-label="Stock">
+      <button data-tab="stock">Stock actual</button>
+      <button data-tab="target">Stock necesario</button>
+    </div>
+    <button data-tab="tueste">Tueste</button>
+    <button data-tab="config">Configuración</button>
+  </nav>
+  <div class="workspace-content"><div id="notice" role="alert" hidden></div><section id="content" aria-live="off"></section></div>
+</div>
 <footer><span>Una planificación · Stock manual · Sin sincronización entre dispositivos</span></footer></main>
 <dialog id="destination-dialog" aria-labelledby="destination-title"><form method="dialog" id="destination-form"><h2 id="destination-title">Agregar columna vacía</h2><label>Nombre del pedido<input id="destination-name" maxlength="100" required autocomplete="off"></label><p id="destination-error" role="alert"></p><div class="actions"><button type="button" id="cancel-destination">Cancelar</button><button class="primary" type="submit">Agregar</button></div></form></dialog>
 <dialog id="order-detail-dialog" aria-labelledby="order-detail-title">
@@ -327,8 +375,11 @@ html { scroll-padding-top: 120px; }
   <form method="dialog" id="order-form">
     <h2 id="order-title">Cargar pedido</h2>
     <div class="order-dialog-body">
-      <label for="order-name">Nombre del pedido</label>
-      <input id="order-name" maxlength="100" required autocomplete="off">
+      <div id="order-name-field">
+        <label for="order-name">Nombre del pedido</label>
+        <input id="order-name" maxlength="100" required autocomplete="off">
+      </div>
+      <p id="stock-replacement" hidden>Al guardar, se reemplaza el conteo completo. Los productos que omitas quedan en cero.</p>
       <p id="order-keys">Escribí para buscar. Usá Tab para elegir la sugerencia y pasar a los kg. Después, Tab abre otro renglón.</p>
       <div class="order-line-labels" aria-hidden="true"><span>Café o blend</span><span>Kg</span></div>
       <div id="order-lines"></div>
@@ -479,14 +530,24 @@ function validateOrders(orders, planning) {
   });
 }
 
+function productQuantities(lines) {
+  const quantities = new Map();
+  for (const {productId, quantity} of lines) {
+    quantities.set(productId, (quantities.get(productId) ?? 0) + quantity);
+  }
+  return quantities;
+}
+
+function replaceCurrentStock(planning, lines) {
+  const quantities = productQuantities(lines);
+  return {
+    ...planning,
+    products: planning.products.map(product => ({...product, stock: quantities.get(product.id) ?? 0})),
+  };
+}
+
 function rebuildOrderGrid(planning, orders) {
-  const columns = orders.map(({lines}) => {
-    const quantities = new Map();
-    for (const {productId, quantity} of lines) {
-      quantities.set(productId, (quantities.get(productId) ?? 0) + quantity);
-    }
-    return quantities;
-  });
+  const columns = orders.map(({lines}) => productQuantities(lines));
   return {
     ...planning,
     destinations: orders.map(({name}) => name),
@@ -648,11 +709,11 @@ function save(message = 'Cambios guardados') {
   }
 }
 
-function commitGrid(next) {
+function commitGrid(next, message) {
   const planning = validate(next);
   calculate(planning);
   state = planning;
-  save();
+  save(message);
 }
 
 function regeneratePlanning() {
@@ -677,7 +738,8 @@ function orderWeight(order) {
 }
 
 function refreshSummary() {
-  $('#production-summary').hidden = tab !== 'pedidos';
+  const inOrders = ['pedidos', 'stock', 'target'].includes(tab);
+  $('#production-summary').hidden = !inOrders;
   $('#roast-summary').hidden = tab !== 'tueste' || !liveRoast;
   if (tab === 'tueste' && liveRoast) {
     const batches = liveRoast.coffees.reduce((sum, coffee) => sum + coffee.batches, 0);
@@ -685,7 +747,7 @@ function refreshSummary() {
     $('#summary-green').textContent = fmt(liveRoast.totals.green);
     return;
   }
-  if (tab !== 'pedidos') return;
+  if (!inOrders) return;
   const orderedKg = orders.reduce((sum, order) => sum + orderWeight(order), 0);
   const stockKg = state.products.reduce((sum, {stock}) => sum + stock, 0);
   $('#summary-count').textContent = fmt(orders.length);
@@ -722,16 +784,21 @@ function ordersView() {
   <div id="order-totals"${totalsOpen ? '' : ' hidden'}>${orderGrid()}</div>`;
 }
 
+function gridProducts(products = state.products) {
+  return [...products.filter(product => product.components), ...products.filter(product => !product.components)];
+}
+
 function orderGrid() {
-  const balances = orderBalances(state);
-  const columns = ['Stock actual', 'Stock necesario', ...state.destinations];
+  const products = gridProducts();
+  const balances = orderBalances({products});
   const destinations = state.destinations.map((d, j) =>
     `<th>${esc(d)}<button class="remove" data-remove="${j}" aria-label="Quitar destino ${esc(d)}" title="Quitar destino">×</button></th>`
   ).join('');
-  const rows = state.products.map((p, i) => `<tr>
+  const rows = products.map((p, i) => `<tr>
     <td>${esc(p.name)}</td>
-    ${[p.stock, p.target, ...p.orders].map((v, j) =>
-      `<td>${input(v, `data-row="${i}" data-col="${j}"`, `${p.name}, ${columns[j]}`)}</td>`
+    <td>${fmt(p.stock)}</td><td>${fmt(p.target)}</td>
+    ${p.orders.map((v, j) =>
+      `<td>${input(v, `data-row="${i}" data-col="${j}"`, `${p.name}, ${state.destinations[j]}`)}</td>`
     ).join('')}
     <td class="computed" id="need-${i}">${fmt(balances[i].need)}</td>
     <td class="surplus" id="surplus-${i}">${balances[i].surplus ? fmt(balances[i].surplus) : '—'}</td>
@@ -746,10 +813,31 @@ function orderGrid() {
       </div>
       <div class="table-wrap"><table id="orders-table">
         <thead><tr><th>Producto</th><th>Stock actual</th><th>Stock necesario</th>${destinations}<th>Falta producir</th><th>Excedente</th></tr></thead>
-        <tbody>${rows || `<tr><td colspan="${columns.length + 3}">Agregá cafés o blends desde Configuración.</td></tr>`}</tbody>
+        <tbody>${rows || `<tr><td colspan="${state.destinations.length + 5}">Agregá cafés o blends desde Configuración.</td></tr>`}</tbody>
       </table></div>
       <div class="hint">Stock necesario = cantidad que querés conservar después de cubrir los pedidos. Usá Tab o Enter para navegar y pegá bloques numéricos desde la planilla.</div>
     </div>`;
+}
+
+function stockView() {
+  const current = tab === 'stock';
+  const title = current ? 'Stock actual' : 'Stock necesario';
+  const hint = current ? 'Café tostado disponible, en kg.' : 'Kg de café tostado que querés conservar después de cubrir los pedidos.';
+  const products = gridProducts();
+  const rows = products.map((product, row) => `<tr>
+    <td>${esc(product.name)}</td>
+    <td>${input(product[tab], `data-row="${row}" data-col="0"`, `${product.name}, ${title}`)}</td>
+  </tr>`).join('');
+  return `<section class="panel stock-panel" aria-labelledby="stock-heading">
+    <div class="panel-head">
+      <div><h2 id="stock-heading">${title}</h2><p>${hint}</p></div>
+      ${current && rows ? '<button id="load-stock" class="primary" type="button">Ingresar stock actual</button>' : ''}
+    </div>
+    ${rows ? `<div class="table-wrap"><table>
+      <thead><tr><th>Producto</th><th>Kg</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>` : '<p class="config-empty">Agregá cafés o blends desde Configuración.</p>'}
+  </section>`;
 }
 
 function roastCard(coffee) {
@@ -882,7 +970,7 @@ function render() {
       notice(err.message);
     }
   } else {
-    $('#content').innerHTML = tab === 'pedidos' ? ordersView() : configView();
+    $('#content').innerHTML = tab === 'pedidos' ? ordersView() : tab === 'config' ? configView() : stockView();
   }
   refreshSummary();
   document.querySelectorAll('[data-tab]').forEach(b => {
@@ -894,17 +982,17 @@ function render() {
 
 function refreshGrid() {
   refreshSummary();
-  const balances = orderBalances(state);
+  if (tab !== 'pedidos') return;
+  const balances = orderBalances({products: gridProducts()});
   balances.forEach(({need, surplus}, index) => {
     $(`#need-${index}`).textContent = fmt(need);
     $(`#surplus-${index}`).textContent = surplus ? fmt(surplus) : '—';
   });
 }
 
-function setCell(s, row, col, value) {
-  if (col === 0) s.products[row].stock = value;
-  else if (col === 1) s.products[row].target = value;
-  else s.products[row].orders[col - 2] = value;
+function setCell(product, col, value) {
+  if (tab === 'pedidos') product.orders[col] = value;
+  else product[tab] = value;
 }
 
 function hasInvalid() {
@@ -974,7 +1062,8 @@ $('#content').addEventListener('input', e => {
   try {
     if (el.dataset.row !== undefined) {
       const next = structuredClone(state);
-      setCell(next, Number(el.dataset.row), Number(el.dataset.col), numeric(el.value));
+      const product = gridProducts(next.products)[Number(el.dataset.row)];
+      setCell(product, Number(el.dataset.col), numeric(el.value));
       commitGrid(next);
       refreshGrid();
     } else if (el.dataset.roastBatches !== undefined) {
@@ -1015,11 +1104,13 @@ $('#content').addEventListener('paste', e => {
   try {
     const rows = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').map(r => r.split('\t').map(numeric));
     const row = Number(el.dataset.row), col = Number(el.dataset.col);
-    if (row + rows.length > state.products.length || rows.some(values => col + values.length > state.destinations.length + 2)) {
-      throw new Error('El bloque excede la grilla editable. Agregá destinos si hace falta.');
+    const width = tab === 'pedidos' ? state.destinations.length : 1;
+    if (row + rows.length > state.products.length || rows.some(values => col + values.length > width)) {
+      throw new Error('El bloque excede la grilla editable.');
     }
     const next = structuredClone(state);
-    rows.forEach((values, i) => values.forEach((v, j) => setCell(next, row + i, col + j, v)));
+    const products = gridProducts(next.products);
+    rows.forEach((values, i) => values.forEach((v, j) => setCell(products[row + i], col + j, v)));
     commitGrid(next);
     notice();
     render();
@@ -1164,6 +1255,8 @@ $('#content').addEventListener('click', e => {
       $('#order-totals').hidden = !totalsOpen;
     } else if (b.id === 'load-order') {
       openOrderDialog();
+    } else if (b.id === 'load-stock') {
+      openOrderDialog({stock: true});
     } else if (b.id === 'clear-orders') {
       if (!confirm('¿Borrar todos los pedidos guardados?')) return;
       deleteOrders([], 'Pedidos borrados');
@@ -1217,6 +1310,7 @@ const orderLines = $('#order-lines');
 const orderError = $('#order-error');
 let orderLineId = 0;
 let selectedOrder = null;
+let loadingStock = false;
 
 function productName(productId) {
   return state.products.find(({id}) => id === productId).name;
@@ -1237,7 +1331,7 @@ function showOrderDetail(index) {
 $('#close-order-detail').onclick = () => orderDetail.close();
 $('#edit-order').onclick = () => {
   orderDetail.close();
-  openOrderDialog(selectedOrder);
+  openOrderDialog({index: selectedOrder});
 };
 $('#delete-order').onclick = () => {
   const index = selectedOrder;
@@ -1264,21 +1358,26 @@ function addOrderLine(name = '', quantity = null) {
   return orderLines.lastElementChild.querySelector('[data-order-product]');
 }
 
-function openOrderDialog(index = null) {
+function openOrderDialog({index = null, stock = false} = {}) {
   const order = index === null ? null : orders[index];
   if (!order && !state.products.length) return notice('Agregá cafés o blends en Configuración para cargar un pedido.');
   selectedOrder = index;
+  loadingStock = stock;
   $('#order-form').reset();
-  $('#order-name').value = order?.name ?? '';
-  $('#order-title').textContent = order ? 'Editar pedido' : 'Cargar pedido';
-  $('#submit-order').textContent = order ? 'Guardar pedido' : 'Agregar pedido';
+  const name = $('#order-name');
+  name.value = order?.name ?? '';
+  name.required = !stock;
+  $('#order-name-field').hidden = stock;
+  $('#stock-replacement').hidden = !stock;
+  $('#order-title').textContent = stock ? 'Ingresar stock actual' : order ? 'Editar pedido' : 'Cargar pedido';
+  $('#submit-order').textContent = stock ? 'Guardar stock actual' : order ? 'Guardar pedido' : 'Agregar pedido';
   orderLines.replaceChildren();
   orderError.textContent = '';
   orderLineId = 0;
   for (const {productId, quantity} of order?.lines ?? []) addOrderLine(productName(productId), quantity);
   if (!orderLines.children.length) addOrderLine();
   orderDialog.showModal();
-  $('#order-name').focus();
+  (stock ? orderLines.querySelector('[data-order-product]') : name).focus();
 }
 
 function orderMatches(text) {
@@ -1462,6 +1561,14 @@ $('#order-form').onsubmit = e => {
   e.preventDefault();
   try {
     const lines = Array.from(orderLines.children, readOrderLine).filter(Boolean);
+    if (loadingStock) {
+      commitGrid(replaceCurrentStock(state, lines), 'Stock actual guardado');
+      orderDialog.close();
+      notice();
+      render();
+      $('#load-stock').focus();
+      return;
+    }
     const isNew = selectedOrder === null;
     if (isNew && !lines.length) throw new Error('Agregá al menos un café o blend con su cantidad.');
     const next = orders.slice();

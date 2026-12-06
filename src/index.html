@@ -15,8 +15,18 @@
   <div class="card accent"><span class="label">Kg de verde a tostar</span><strong id="summary-green"></strong></div>
 </section>
 <div class="intro"><div><h1>Producción Delirante</h1><p>Cargá las cantidades. Revisá cuánto hace falta producir.</p></div><div class="source">Datos iniciales de la planilla<strong>20 nov 2026</strong></div></div>
-<nav aria-label="Secciones"><button data-tab="pedidos" class="active">Pedidos</button><button data-tab="tueste">Tueste</button><button data-tab="config">Configuración</button><span>Cantidades en kg</span></nav>
-<div id="notice" role="alert" hidden></div><section id="content" aria-live="off"></section>
+<div class="workspace">
+  <nav class="section-nav" aria-label="Secciones">
+    <button data-tab="pedidos" class="active">Pedidos y stock</button>
+    <div class="stock-nav" role="group" aria-label="Stock">
+      <button data-tab="stock">Stock actual</button>
+      <button data-tab="target">Stock necesario</button>
+    </div>
+    <button data-tab="tueste">Tueste</button>
+    <button data-tab="config">Configuración</button>
+  </nav>
+  <div class="workspace-content"><div id="notice" role="alert" hidden></div><section id="content" aria-live="off"></section></div>
+</div>
 <footer><span>Una planificación · Stock manual · Sin sincronización entre dispositivos</span></footer></main>
 <dialog id="destination-dialog" aria-labelledby="destination-title"><form method="dialog" id="destination-form"><h2 id="destination-title">Agregar columna vacía</h2><label>Nombre del pedido<input id="destination-name" maxlength="100" required autocomplete="off"></label><p id="destination-error" role="alert"></p><div class="actions"><button type="button" id="cancel-destination">Cancelar</button><button class="primary" type="submit">Agregar</button></div></form></dialog>
 <dialog id="order-detail-dialog" aria-labelledby="order-detail-title">
@@ -33,8 +43,11 @@
   <form method="dialog" id="order-form">
     <h2 id="order-title">Cargar pedido</h2>
     <div class="order-dialog-body">
-      <label for="order-name">Nombre del pedido</label>
-      <input id="order-name" maxlength="100" required autocomplete="off">
+      <div id="order-name-field">
+        <label for="order-name">Nombre del pedido</label>
+        <input id="order-name" maxlength="100" required autocomplete="off">
+      </div>
+      <p id="stock-replacement" hidden>Al guardar, se reemplaza el conteo completo. Los productos que omitas quedan en cero.</p>
       <p id="order-keys">Escribí para buscar. Usá Tab para elegir la sugerencia y pasar a los kg. Después, Tab abre otro renglón.</p>
       <div class="order-line-labels" aria-hidden="true"><span>Café o blend</span><span>Kg</span></div>
       <div id="order-lines"></div>

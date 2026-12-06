@@ -133,14 +133,24 @@ export function validateOrders(orders, planning) {
   });
 }
 
+function productQuantities(lines) {
+  const quantities = new Map();
+  for (const {productId, quantity} of lines) {
+    quantities.set(productId, (quantities.get(productId) ?? 0) + quantity);
+  }
+  return quantities;
+}
+
+export function replaceCurrentStock(planning, lines) {
+  const quantities = productQuantities(lines);
+  return {
+    ...planning,
+    products: planning.products.map(product => ({...product, stock: quantities.get(product.id) ?? 0})),
+  };
+}
+
 export function rebuildOrderGrid(planning, orders) {
-  const columns = orders.map(({lines}) => {
-    const quantities = new Map();
-    for (const {productId, quantity} of lines) {
-      quantities.set(productId, (quantities.get(productId) ?? 0) + quantity);
-    }
-    return quantities;
-  });
+  const columns = orders.map(({lines}) => productQuantities(lines));
   return {
     ...planning,
     destinations: orders.map(({name}) => name),
