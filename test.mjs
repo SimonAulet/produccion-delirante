@@ -108,6 +108,12 @@ assert.equal(suggestRoastPlan([{...brasil, batches: 3.0000000000000004}])[0].bat
 
 const pending = restorePlanning({...seed, orders: savedOrders, roastPlan: manual, totalsStale: true});
 assert.deepEqual(roastCards(calculateRoast(pending.planning).coffees, pending.roastPlan)[0], originalCard);
+assert.equal(pending.roastPlanStale, false);
+const baseRegenerated = restorePlanning({...rebuilt, orders: savedOrders, roastPlan: manual, totalsStale: false, roastPlanStale: true});
+assert.equal(baseRegenerated.totalsStale, false);
+assert.equal(baseRegenerated.roastPlanStale, true);
+assert.deepEqual(baseRegenerated.roastPlan, manual);
+assert.throws(() => restorePlanning({...seed, roastPlanStale: 'true'}), /estado del plan de tueste/);
 const changedNeed = calculateRoast(added).coffees;
 const revisedCard = roastCards(changedNeed, manual)[0];
 assert.equal(revisedCard.plannedBatches, 7);

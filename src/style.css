@@ -22,7 +22,9 @@ html { scroll-padding-top: 120px; }
   border-left: 3px solid transparent;
   text-align: left;
 }
-.section-nav button.active { border-left-color: var(--accent); background: #fff4e6; color: #7c3e1e; }
+.section-nav button.active { border-left-color: #2b5f8f; background: #e8f1f9; color: #214968; }
+.section-nav button[data-stale="true"] { background: #fff4e6; color: #7c3e1e; }
+.section-nav button:focus-visible { outline-color: #2b5f8f; outline-offset: -2px; }
 .stock-nav { display: grid; margin-left: 9px; padding-left: 4px; border-left: 1px solid var(--line); }
 .stock-nav button { font-size: .8125rem; font-weight: 500; }
 .stock-panel { max-width: 660px; }

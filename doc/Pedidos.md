@@ -17,7 +17,8 @@ Abrí un pedido de la lista para ver sus renglones. Usá **Editar pedido → Gua
 - En **Stock necesario**, editá los kg que querés conservar tras cubrir los pedidos. La planilla abre con el último valor guardado. En ambos editores, una celda vacía vale cero.
 - La grilla de totales muestra ambos stocks y los conserva al regenerar los pedidos.
 - **Totales de pedidos desactualizados** aparece cuando agregás, editás o borrás un pedido guardado. Los cambios directos en la grilla se reflejan en el cálculo de tueste.
-- Usá **regenerar** en ese aviso o **Tueste → Ver cálculo de tueste → Regenerar**. Ambas acciones reemplazan las columnas y cantidades editadas a mano por los pedidos guardados, y vuelven a proponer las bachas.
+- Usá **Regenerar** en el aviso o en **Ver totales**. Ambos reconstruyen la base desde los pedidos guardados y reemplazan las columnas y cantidades editadas a mano. Para actualizar las bachas a partir de esa base, usá **Tueste → Plan de tueste → Regenerar**.
+- La barra lateral marca en amarillo las etapas desactualizadas. Al cambiar un pedido, se marcan **Pedidos y stock** y **Tueste**. Al regenerar la base, queda marcado **Tueste** hasta regenerar el plan.
 
 En la barra superior, **Kg a tostar** es la diferencia entre los kg pedidos y el stock actual total, con un mínimo de cero.
 

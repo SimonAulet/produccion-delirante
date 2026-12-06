@@ -273,6 +273,8 @@ export function restorePlanning(data) {
     totalsStale = JSON.stringify(planning.destinations) !== JSON.stringify(grid.destinations) ||
       planning.products.some((product, index) => product.orders.some((kg, column) => kg !== grid.products[index].orders[column]));
   }
+  const roastPlanStale = Object.hasOwn(data, 'roastPlanStale') ? data.roastPlanStale : false;
+  if (typeof roastPlanStale !== 'boolean') throw new Error('El estado del plan de tueste del respaldo no es válido.');
   orderBalances(planning);
-  return {planning, orders, totalsStale, roastPlan: restoreRoastPlan(data, planning)};
+  return {planning, orders, totalsStale, roastPlan: restoreRoastPlan(data, planning), roastPlanStale};
 }
