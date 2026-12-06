@@ -177,7 +177,10 @@ function stockView() {
   return `<section class="panel stock-panel" aria-labelledby="stock-heading">
     <div class="panel-head">
       <div><h2 id="stock-heading">${title}</h2><p>${hint}</p></div>
-      ${current && rows ? '<button id="load-stock" class="primary" type="button">Ingresar stock actual</button>' : ''}
+      ${rows ? `<div class="actions">
+        ${current ? '<button id="load-stock" class="primary" type="button">Ingresar stock actual</button>' : ''}
+        <button id="clear-stock" type="button" aria-label="Vaciar ${title.toLowerCase()}">Vaciar</button>
+      </div>` : ''}
     </div>
     ${rows ? `<div class="table-wrap"><table>
       <thead><tr><th>Producto</th><th>Kg</th></tr></thead>
@@ -733,7 +736,9 @@ $('#content').addEventListener('click', e => {
     $(`#${b.id}`).focus({preventScroll: true});
     return;
   }
-  if (!b.hasAttribute('data-regenerate') && hasInvalid()) return notice('Corregí el valor marcado antes de continuar.');
+  if (!b.hasAttribute('data-regenerate') && b.id !== 'clear-stock' && hasInvalid()) {
+    return notice('Corregí el valor marcado antes de continuar.');
+  }
   try {
     if (tab === 'config') {
       if (b.id === 'save-config') saveConfig();
@@ -757,6 +762,12 @@ $('#content').addEventListener('click', e => {
       openOrderDialog();
     } else if (b.id === 'load-stock') {
       openOrderDialog({stock: true});
+    } else if (b.id === 'clear-stock') {
+      const next = {...state, products: state.products.map(product => ({...product, [tab]: 0}))};
+      commitGrid(next, tab === 'stock' ? 'Stock actual vaciado' : 'Stock necesario vaciado');
+      notice();
+      render();
+      $('#clear-stock').focus({preventScroll: true});
     } else if (b.id === 'clear-orders') {
       if (!confirm('¿Borrar todos los pedidos guardados?')) return;
       deleteOrders([], 'Pedidos borrados');
