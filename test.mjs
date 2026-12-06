@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {validate,calculate,numeric,generateRoast,restorePlanning,validateOrders,rebuildOrderGrid} from './src/model.mjs';
+import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,rebuildOrderGrid} from './src/model.mjs';
 const seed=JSON.parse(fs.readFileSync(new URL('./src/seed.json',import.meta.url)));
 validate(seed); const c=calculate(seed);
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} != ${b}`);
@@ -30,7 +30,7 @@ assert.deepEqual(restorePlanning(legacy).planning, seed);
 legacy.products[1].name = 'Nombre editado en Pedidos';
 const migrated = restorePlanning(legacy);
 assert.equal(migrated.planning.products[1].name, 'Nombre editado en Pedidos');
-assert.deepEqual(migrated.roast.totals, c.totals);
+assert.deepEqual(calculateRoast(migrated.planning).totals, c.totals);
 
 const changed = structuredClone(seed);
 changed.origins.reverse();
@@ -43,12 +43,14 @@ changed.origins = changed.origins.filter(({id}) => id !== 1);
 changed.products = changed.products.filter(({coffeeId}) => coffeeId !== 1);
 assert.throws(() => validate(changed), /cafés distintos/);
 changed.products[0].components = [{coffeeId: 11, share: 1}];
-const stale = {...generateRoast(seed), stale: true};
+const legacyRoast = calculateRoast(seed);
+const stale = {...legacyRoast, stale: true, coffees: legacyRoast.coffees.map(({id, ...coffee}) => coffee)};
 const restored = restorePlanning(JSON.parse(JSON.stringify({...changed, roast: stale})));
 assert.deepEqual(restored.planning, changed);
-assert.deepEqual(restored.roast, stale);
-const updated = generateRoast(restored.planning);
-assert.equal(updated.stale, false);
+assert.deepEqual(restored.roastPlan, suggestRoastPlan(
+  restored.planning.origins.map(({id}) => legacyRoast.coffees.find(coffee => coffee.id === id)).filter(Boolean),
+));
+const updated = calculateRoast(restored.planning);
 assert.equal(updated.coffees.at(-1).roasted, 67);
 assert.ok(!updated.coffees.some(coffee => coffee.name === 'Brasil Bob-O-Link'));
 
@@ -68,7 +70,7 @@ independentGrid.products[0].orders[0] = 5;
 independentGrid.products[0].stock = 3;
 const savedOrders = validateOrders([...migratedOrders, entered], independentGrid);
 const reopened = restorePlanning(JSON.parse(JSON.stringify({
-  ...independentGrid, orders: savedOrders, totalsStale: true, roast: generateRoast(independentGrid),
+  ...independentGrid, orders: savedOrders, totalsStale: true,
 })));
 assert.deepEqual(reopened.orders.at(-1), entered);
 assert.equal(reopened.totalsStale, true);
@@ -80,4 +82,29 @@ assert.deepEqual(rebuilt.products.find(({id}) => id === 7).orders, [0, 6, 3, 3])
 assert.equal(rebuilt.products[0].stock, 3);
 assert.equal(restorePlanning({...rebuilt, orders: savedOrders, totalsStale: false}).totalsStale, false);
 assert.equal(restorePlanning({...independentGrid, orders: savedOrders, totalsStale: false}).totalsStale, true);
-console.log('OK: cálculos, migración, pedidos guardados, regeneración de totales y respaldo.');
+
+const live = calculateRoast(seed).coffees;
+const initialPlan = suggestRoastPlan(live);
+const brasil = live[0];
+assert.equal(initialPlan[0].batches, 8);
+const manual = [roastChoice(brasil, 7), ...initialPlan.slice(1)];
+const originalCard = roastCards(live, manual)[0];
+assert.equal(originalCard.plannedBatches, 7);
+assert.equal(originalCard.needsReview, false);
+close(originalCard.difference, -1.86);
+assert.throws(() => roastChoice(brasil, 3.1), /entera/);
+assert.throws(() => roastChoice(brasil, -1), /entera/);
+assert.equal(suggestRoastPlan([{...brasil, batches: 3.0000000000000004}])[0].batches, 3);
+
+const pending = restorePlanning({...seed, orders: savedOrders, roastPlan: manual, totalsStale: true});
+assert.deepEqual(roastCards(calculateRoast(pending.planning).coffees, pending.roastPlan)[0], originalCard);
+const changedNeed = calculateRoast(added).coffees;
+const revisedCard = roastCards(changedNeed, manual)[0];
+assert.equal(revisedCard.plannedBatches, 7);
+assert.equal(revisedCard.needsReview, true);
+close(revisedCard.difference, -11.86);
+assert.equal(suggestRoastPlan(changedNeed)[0].batches, 9);
+const afterReload = restorePlanning(JSON.parse(JSON.stringify({...added, roastPlan: manual})));
+assert.deepEqual(afterReload.roastPlan, manual);
+assert.equal(roastCards(calculateRoast(afterReload.planning).coffees, afterReload.roastPlan)[0].needsReview, true);
+console.log('OK: cálculos, pedidos, migración, respaldos y plan editable de bachas.');

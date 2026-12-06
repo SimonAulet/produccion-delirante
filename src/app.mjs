@@ -1,13 +1,15 @@
-import {numeric, validate, orderBalances, generateRoast, restorePlanning, validateOrders, rebuildOrderGrid} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, rebuildOrderGrid} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const key = 'produccion-delirante';
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
+const signedKg = new Intl.NumberFormat('es-AR', {maximumFractionDigits: 2, signDisplay: 'exceptZero'});
 const preciseKg = new Intl.NumberFormat('es-AR', {useGrouping: false, maximumSignificantDigits: 21});
 const raw = n => n === 0 ? '' : Number(n.toPrecision(12)).toLocaleString('es-AR', {useGrouping: false, maximumFractionDigits: 12});
 const esc = x => String(x).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-let state, roast, orders, totalsStale, draft, tab = 'pedidos', dirty = false;
+let state, roastPlan, liveRoast, orders, totalsStale, draft, tab = 'pedidos', dirty = false;
 let totalsOpen = false;
+let roastCalculationOpen = false;
 
 function notice(msg = '') {
   $('#notice').textContent = msg;
@@ -20,7 +22,7 @@ function storageUnavailable() {
 }
 
 function planningBackup() {
-  return {...state, roast, orders, totalsStale};
+  return {...state, roastPlan, orders, totalsStale};
 }
 
 function save(message = 'Cambios guardados') {
@@ -35,10 +37,8 @@ function save(message = 'Cambios guardados') {
 
 function commitGrid(next, stale = true) {
   const planning = validate(next);
-  const nextRoast = roast.stale ? roast : generateRoast(planning);
-  if (roast.stale) orderBalances(planning);
+  calculate(planning);
   state = planning;
-  roast = nextRoast;
   totalsStale = stale;
   save();
 }
@@ -57,11 +57,11 @@ function orderWeight(order) {
 
 function refreshSummary() {
   $('#production-summary').hidden = tab !== 'pedidos';
-  $('#roast-summary').hidden = tab !== 'tueste';
-  if (tab === 'tueste') {
-    const batches = roast.coffees.reduce((sum, coffee) => sum + coffee.batches, 0);
+  $('#roast-summary').hidden = tab !== 'tueste' || !liveRoast;
+  if (tab === 'tueste' && liveRoast) {
+    const batches = liveRoast.coffees.reduce((sum, coffee) => sum + coffee.batches, 0);
     $('#summary-batches').textContent = fmt(batches);
-    $('#summary-green').textContent = fmt(roast.totals.green);
+    $('#summary-green').textContent = fmt(liveRoast.totals.green);
     return;
   }
   if (tab !== 'pedidos') return;
@@ -71,10 +71,6 @@ function refreshSummary() {
   $('#summary-orders').textContent = fmt(orderedKg);
   $('#summary-stock').textContent = fmt(stockKg);
   $('#summary-roast').textContent = fmt(Math.max(0, orderedKg - stockKg));
-}
-
-function staleNotice(message) {
-  return roast.stale ? `<div class="roast-status" role="status"><strong>Plan de tueste desactualizado.</strong> <span>${message}</span></div>` : '';
 }
 
 function ordersView() {
@@ -131,29 +127,49 @@ function orderGrid() {
     </div>`;
 }
 
+function roastCard(coffee) {
+  const {id, name, batches, plannedBatches, difference, needsReview} = coffee;
+  return `<article class="roast-card">
+    <h3>${esc(name)}</h3>
+    <div class="roast-batches">
+      <input data-roast-batches="${id}" inputmode="numeric" autocomplete="off" value="${preciseKg.format(plannedBatches)}" aria-label="Bachas para ${esc(name)}">
+      <strong class="roast-print-batches">${fmt(plannedBatches)}</strong>
+      <span data-roast-unit>${plannedBatches === 1 ? 'bacha' : 'bachas'}</span>
+    </div>
+    <p>${fmt(batches)} bachas calculadas</p>
+    <p>Diferencia <strong data-roast-difference data-deficit="${difference < 0}">${signedKg.format(difference)} kg tostados</strong></p>
+    <span class="totals-status" data-roast-review${needsReview ? '' : ' hidden'}>Plan para revisar</span>
+  </article>`;
+}
+
 function roastView() {
-  const {totals, coffees, calculatedAt} = roast;
+  const {totals, coffees} = liveRoast;
+  const cards = roastCards(coffees, roastPlan).map(roastCard).join('');
   const rows = coffees.map(o => `<tr>
-    <td>${esc(o.name)}</td><td>${fmt(o.roasted)}</td><td>${fmt(o.loss * 100)} %</td>
+    <td>${esc(o.name)}</td><td data-roast-needed="${o.id}">${fmt(o.roasted)}</td><td>${fmt(o.loss * 100)} %</td>
     <td class="computed">${fmt(o.green)}</td><td>${fmt(o.batch)}</td><td>${fmt(o.batches)}</td>
   </tr>`).join('');
-  const totalsWarning = totalsStale ? '<div class="roast-status" role="status"><strong>Totales de pedidos desactualizados.</strong> <span>Podés regenerarlos desde Pedidos.</span></div>' : '';
-  return totalsWarning + staleNotice('Estás viendo el último plan generado. Generá uno nuevo para usar la configuración guardada.') + `
-    <div class="panel">
+  const totalsWarning = totalsStale ? '<div class="roast-status" role="status"><strong>Totales de pedidos desactualizados.</strong> <span>El cálculo usa los valores actuales de la grilla de Pedidos.</span></div>' : '';
+  return totalsWarning + `
+    <section class="panel roast-plan" aria-labelledby="roast-plan-title">
       <div class="panel-head">
-        <div><h2>Necesidades de tueste</h2><p>Por café, incluyendo las cantidades destinadas a blends.</p></div>
+        <h2 id="roast-plan-title">Plan de tueste</h2>
         <div class="actions">
-          <button id="print"${roast.stale ? '' : ' class="primary"'}>Imprimir tueste</button>
-          ${roast.stale ? '<button id="generate-roast" class="primary">Generar plan de tueste</button>' : ''}
+          <button id="print">Imprimir tueste</button>
+          <button id="generate-roast" class="primary" title="Volver a proponer las bachas desde el cálculo actual">Regenerar</button>
         </div>
-        <span class="print-date">Café Delirante<br>Generado el ${esc(new Date(calculatedAt).toLocaleString('es-AR'))}</span>
+        <span class="print-date" id="roast-print-date"></span>
       </div>
-      <div class="table-wrap"><table>
+      <div class="roast-cards">${cards || '<p class="roast-empty">Por ahora no hay cafés para tostar.</p>'}</div>
+    </section>
+    <details id="roast-calculation"${roastCalculationOpen ? ' open' : ''}>
+      <summary>Ver cálculo de tueste</summary>
+      <div class="panel"><div class="table-wrap"><table>
         <thead><tr><th>Café</th><th>Tostado necesario · kg</th><th>Merma</th><th>Verde necesario · kg</th><th>Carga · kg/bacha</th><th>Bachas equivalentes</th></tr></thead>
         <tbody>${rows}<tr class="total"><td>Total</td><td>${fmt(totals.roasted)}</td><td>—</td><td>${fmt(totals.green)}</td><td>—</td><td>—</td></tr></tbody>
       </table></div>
-      <div class="hint">Las bachas son equivalentes teóricos, con decimales. Las cargas concretas se deciden manualmente. Verde necesario = tostado necesario ÷ (1 − merma).</div>
-    </div>`;
+      <div class="hint">El cálculo incluye los cafés que van a los blends. Verde necesario = tostado necesario ÷ (1 − merma).</div></div>
+    </details>`;
 }
 
 function configCoffeeRows() {
@@ -206,7 +222,7 @@ function configBlend(blend, index) {
 function configView() {
   const blends = draft.products.map((product, index) => product.components ? configBlend(product, index) : '').join('');
   return `<div class="config-toolbar">
-    <p>Si cambiás la configuración, el último plan de tueste queda desactualizado.</p>
+    <p>Los cambios actualizan el cálculo de tueste. Revisá las bachas de los cafés afectados.</p>
     <div class="actions"><button id="discard-config">Descartar</button><button id="save-config" class="primary">Guardar cambios</button></div>
   </div>
   <div class="panel">
@@ -229,7 +245,20 @@ function configView() {
 }
 
 function render() {
-  $('#content').innerHTML = tab === 'pedidos' ? ordersView() : tab === 'tueste' ? roastView() : configView();
+  const calculation = $('#roast-calculation');
+  if (calculation) roastCalculationOpen = calculation.open;
+  if (tab === 'tueste') {
+    try {
+      liveRoast = calculateRoast(state);
+      $('#content').innerHTML = roastView();
+    } catch (err) {
+      liveRoast = null;
+      $('#content').innerHTML = '';
+      notice(err.message);
+    }
+  } else {
+    $('#content').innerHTML = tab === 'pedidos' ? ordersView() : configView();
+  }
   refreshSummary();
   document.querySelectorAll('[data-tab]').forEach(b => {
     const active = b.dataset.tab === tab;
@@ -299,6 +328,22 @@ function editConfig(el) {
   }
 }
 
+function editRoastCard(el) {
+  const coffee = liveRoast.coffees.find(({id}) => id === Number(el.dataset.roastBatches));
+  const value = el.value.trim();
+  const choice = roastChoice(coffee, /^\d+$/.test(value) ? Number(value) : NaN);
+  const difference = roastDifference(coffee, choice.batches);
+  roastPlan = [...roastPlan.filter(({coffeeId}) => coffeeId !== choice.coffeeId), choice];
+  const card = el.closest('.roast-card');
+  card.querySelector('[data-roast-review]').hidden = true;
+  card.querySelector('.roast-print-batches').textContent = fmt(choice.batches);
+  card.querySelector('[data-roast-unit]').textContent = choice.batches === 1 ? 'bacha' : 'bachas';
+  const output = card.querySelector('[data-roast-difference]');
+  output.textContent = `${signedKg.format(difference)} kg tostados`;
+  output.dataset.deficit = String(difference < 0);
+  save('Plan de tueste guardado');
+}
+
 $('#content').addEventListener('input', e => {
   const el = e.target;
   if (!el.matches('input')) return;
@@ -308,6 +353,8 @@ $('#content').addEventListener('input', e => {
       setCell(next, Number(el.dataset.row), Number(el.dataset.col), numeric(el.value));
       commitGrid(next);
       refreshGrid();
+    } else if (el.dataset.roastBatches !== undefined) {
+      editRoastCard(el);
     } else {
       editConfig(el);
     }
@@ -403,7 +450,7 @@ function editCatalog(button) {
   const {removeCoffee, removeBlend, addComponent, removeComponent, blend} = button.dataset;
   let focus;
   if (button.id === 'add-coffee') {
-    const id = availableId(draft.origins);
+    const id = availableId([...state.origins, ...draft.origins]);
     const index = draft.origins.push({id, name: '', loss: 0, batch: 0}) - 1;
     addProduct({coffeeId: id});
     focus = `[data-coffee="${index}"][data-field="name"]`;
@@ -442,7 +489,9 @@ function editCatalog(button) {
 
 function saveConfig() {
   const next = validate(draft);
-  if (JSON.stringify(state) !== JSON.stringify(next)) roast = {...roast, stale: true};
+  calculate(next);
+  const coffeeIds = new Set(next.origins.map(({id}) => id));
+  roastPlan = roastPlan.filter(({coffeeId}) => coffeeIds.has(coffeeId));
   state = next;
   draft = structuredClone(state);
   dirty = false;
@@ -470,17 +519,17 @@ $('#content').addEventListener('click', e => {
     render();
     return;
   }
-  if (b.id !== 'regenerate-totals' && hasInvalid()) return notice('Corregí el valor marcado antes de continuar.');
+  if (!['regenerate-totals', 'generate-roast'].includes(b.id) && hasInvalid()) return notice('Corregí el valor marcado antes de continuar.');
   try {
     if (tab === 'config') {
       if (b.id === 'save-config') saveConfig();
       else editCatalog(b);
     } else if (b.id === 'generate-roast') {
-      roast = generateRoast(state);
+      roastPlan = suggestRoastPlan(liveRoast.coffees);
       save('Plan de tueste guardado');
       notice();
       render();
-      $('#print').focus();
+      $('#generate-roast').focus();
     } else if (b.id === 'print') {
       window.print();
     } else if (b.id === 'toggle-order-totals') {
@@ -518,6 +567,11 @@ $('#content').addEventListener('click', e => {
   } catch (err) {
     notice(err.message);
   }
+});
+
+window.addEventListener('beforeprint', () => {
+  const date = $('#roast-print-date');
+  if (date) date.textContent = `Café Delirante · ${new Date().toLocaleString('es-AR')}`;
 });
 
 $('#cancel-destination').onclick = () => $('#destination-dialog').close();
@@ -829,7 +883,7 @@ $('#file').onchange = async e => {
     if (file.size > 10e6) throw new Error('El respaldo supera el tamaño permitido.');
     const restored = restorePlanning(JSON.parse(await file.text()));
     if (!confirm('Importar reemplazará toda la planificación actual, incluidos los cambios sin guardar. ¿Continuar?')) return;
-    ({planning: state, roast, orders, totalsStale} = restored);
+    ({planning: state, roastPlan, orders, totalsStale} = restored);
     save();
     dirty = false;
     draft = structuredClone(state);
@@ -858,7 +912,7 @@ async function loadInitialData() {
 }
 
 try {
-  ({planning: state, roast, orders, totalsStale} = restorePlanning(await loadInitialData()));
+  ({planning: state, roastPlan, orders, totalsStale} = restorePlanning(await loadInitialData()));
   $('#saved').textContent = 'Datos iniciales cargados';
   let saved;
   try {
@@ -871,8 +925,8 @@ try {
   } else if (saved) {
     try {
       const data = JSON.parse(saved);
-      ({planning: state, roast, orders, totalsStale} = restorePlanning(data));
-      if (Object.hasOwn(data, 'roast') && Object.hasOwn(data, 'orders')) $('#saved').textContent = 'Planificación recuperada';
+      ({planning: state, roastPlan, orders, totalsStale} = restorePlanning(data));
+      if (Object.hasOwn(data, 'roastPlan') && Object.hasOwn(data, 'orders')) $('#saved').textContent = 'Planificación recuperada';
       else save('Planificación recuperada');
     } catch {
       notice('El guardado local no se pudo leer. Se muestran los datos iniciales.');

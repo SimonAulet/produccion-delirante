@@ -161,6 +161,54 @@ html { scroll-padding-top: 120px; }
   font-size: .875rem;
   line-height: 1.5;
 }
+.roast-plan .panel-head h2 { margin: 0; }
+.roast-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 12px;
+  padding: 18px 24px;
+}
+.roast-card {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f7f9fb;
+  overflow-wrap: anywhere;
+}
+.roast-card [data-roast-review]:not([hidden]) { display: inline-block; font-size: .75rem; margin-top: 6px; }
+.roast-batches { display: flex; align-items: baseline; gap: 8px; margin: 12px 0 8px; font-weight: 700; }
+.roast-batches input {
+  width: 4ch;
+  min-width: 78px;
+  max-width: 65%;
+  padding: 4px 8px;
+  border: 1px solid #bdcad5;
+  border-radius: 6px;
+  background: white;
+  color: var(--ink);
+  text-align: right;
+  font-size: 2rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.roast-print-batches { display: none; }
+.roast-card p, .roast-empty { margin: 4px 0; color: #536b7f; font-size: .875rem; }
+.roast-card strong { color: var(--ink); }
+.roast-card [data-deficit="true"] { color: #a22d19; }
+#roast-calculation summary {
+  width: fit-content;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  border: 1px solid #c8d2dc;
+  border-radius: 7px;
+  background: white;
+  cursor: pointer;
+  font-size: .875rem;
+  font-weight: 600;
+}
+#roast-calculation summary:hover { background: #edf2f6; }
+#roast-calculation summary:focus-visible { outline: 3px solid #dc6c42; outline-offset: 3px; }
 .config-toolbar .actions, .panel-head > button { flex-shrink: 0; }
 .config-name, .blend-share input, .blend-component select {
   min-width: 0;
@@ -214,6 +262,7 @@ html { scroll-padding-top: 120px; }
   .production-summary:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .production-summary .card { padding: 8px 12px; }
   .production-summary strong { margin-top: 3px; font-size: 1.3rem; }
+  .roast-cards { padding-inline: 16px; }
   .order-row, .order-empty, #order-title, .order-dialog-body, .order-dialog-footer { padding-inline: 16px; }
   #add-destination { flex-shrink: 1; }
   .config-toolbar { flex-direction: column; gap: 10px; }
@@ -223,6 +272,11 @@ html { scroll-padding-top: 120px; }
   .blend-component button { padding: 8px; }
 }
 @media print {
+  :root { background: white; }
   .roast-status { padding: 0; background: white; border: 0; color: black; }
   .roast-status span { display: none; }
+  #roast-calculation, .roast-batches input { display: none; }
+  .roast-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0; }
+  .roast-card { break-inside: avoid; background: white; padding: 10px; }
+  .roast-print-batches { display: inline; font-size: 18pt; }
 }

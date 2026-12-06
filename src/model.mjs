@@ -186,17 +186,70 @@ export function calculate(s) {
   return {products, origins, totals};
 }
 
-export function generateRoast(planning) {
+export function calculateRoast(planning) {
   const {origins, totals} = calculate(planning);
   return {
-    calculatedAt: new Date().toISOString(),
-    stale: false,
     totals,
-    coffees: origins.map((result, index) => {
-      const {name, loss, batch} = planning.origins[index];
-      return {name, loss, batch, ...result};
-    }),
+    coffees: origins.map((result, index) => ({...planning.origins[index], ...result})),
   };
+}
+
+export function roastDifference(coffee, batches) {
+  return batches * (coffee.batch * (1 - coffee.loss)) - coffee.roasted;
+}
+
+export function roastChoice(coffee, batches) {
+  if (!Number.isInteger(batches) || batches < 0) throw new Error('Ingresá una cantidad entera de bachas, de cero en adelante.');
+  if (!Number.isFinite(roastDifference(coffee, batches))) throw new Error('La cantidad de bachas supera el rango de cálculo.');
+  const {id: coffeeId, roasted, loss, batch} = coffee;
+  return {coffeeId, batches, roasted, loss, batch};
+}
+
+export function suggestRoastPlan(coffees) {
+  return coffees.filter(coffee => coffee.roasted > 0).map(coffee => {
+    const whole = Math.round(coffee.batches);
+    const nearWhole = Math.abs(coffee.batches - whole) <= coffee.batches * Number.EPSILON * 4;
+    return roastChoice(coffee, Math.max(1, nearWhole ? whole : Math.ceil(coffee.batches)));
+  });
+}
+
+export function roastCards(coffees, plan) {
+  const choices = new Map(plan.map(choice => [choice.coffeeId, choice]));
+  return coffees.flatMap(coffee => {
+    const choice = choices.get(coffee.id);
+    if (!choice && coffee.roasted === 0) return [];
+    const plannedBatches = choice?.batches ?? 0;
+    const needsReview = !choice || choice.roasted !== coffee.roasted || choice.loss !== coffee.loss || choice.batch !== coffee.batch;
+    return [{...coffee, plannedBatches, needsReview, difference: roastDifference(coffee, plannedBatches)}];
+  });
+}
+
+function restoreRoastPlan(data, planning) {
+  if (Object.hasOwn(data, 'roastPlan')) {
+    const allowedIds = new Set(planning.origins.map(({id}) => id));
+    const plan = data.roastPlan;
+    if (!Array.isArray(plan) || plan.length > allowedIds.size) throw new Error('El plan de bachas del respaldo no es válido.');
+    return plan.map(choice => {
+      const {coffeeId, batches, roasted, loss, batch} = choice ?? {};
+      if (!allowedIds.delete(coffeeId) || !nonnegative(roasted)) throw new Error('El plan de bachas del respaldo no es válido.');
+      validateCoffee({name: 'Plan de bachas', loss, batch});
+      return roastChoice({id: coffeeId, roasted, loss, batch}, batches);
+    });
+  }
+
+  // Los planes anteriores guardaban el cálculo de tueste por nombre de café.
+  if (data.roast?.stale && Array.isArray(data.roast.coffees)) {
+    const byName = new Map(data.roast.coffees.filter(coffee => validName(coffee?.name)).map(coffee => [nameKey(coffee.name), coffee]));
+    const coffees = planning.origins.flatMap(({id, name}) => {
+      const saved = byName.get(nameKey(name));
+      if (!saved || !nonnegative(saved.roasted) || !nonnegative(saved.batches)) return [];
+      validateCoffee(saved);
+      return [{...saved, id}];
+    });
+    return suggestRoastPlan(coffees);
+  }
+
+  return suggestRoastPlan(calculateRoast(planning).coffees);
 }
 
 export function restorePlanning(data) {
@@ -210,24 +263,6 @@ export function restorePlanning(data) {
     totalsStale = JSON.stringify(planning.destinations) !== JSON.stringify(grid.destinations) ||
       planning.products.some((product, index) => product.orders.some((kg, column) => kg !== grid.products[index].orders[column]));
   }
-  const restored = {planning, orders, totalsStale};
-  if (!Object.hasOwn(data, 'roast')) return {...restored, roast: generateRoast(planning)};
-
-  const {roast} = data;
-  if (!roast || typeof roast.stale !== 'boolean' || typeof roast.calculatedAt !== 'string' ||
-      !Number.isFinite(Date.parse(roast.calculatedAt)) || !Array.isArray(roast.coffees) ||
-      roast.coffees.length > 100 || !['orders', 'roasted', 'green'].every(field => nonnegative(roast.totals?.[field]))) {
-    throw new Error('El plan de tueste del respaldo no es válido.');
-  }
-  const coffees = roast.coffees.map(coffee => {
-    if (!validName(coffee?.name) || !['roasted', 'green', 'batches'].every(field => nonnegative(coffee[field]))) {
-      throw new Error('El plan de tueste del respaldo no es válido.');
-    }
-    validateCoffee(coffee);
-    const {name, loss, batch, roasted, green, batches} = coffee;
-    return {name, loss, batch, roasted, green, batches};
-  });
-  const {calculatedAt, stale, totals: {orders: orderKg, roasted, green}} = roast;
   orderBalances(planning);
-  return {...restored, roast: {calculatedAt, stale, totals: {orders: orderKg, roasted, green}, coffees}};
+  return {planning, orders, totalsStale, roastPlan: restoreRoastPlan(data, planning)};
 }
