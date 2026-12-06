@@ -13,5 +13,5 @@ Usá **+ Agregar café** o editá un café del listado. Poné la **Merma** en po
 ## Quitar y guardar
 
 - Para quitar un café del listado, sacalo primero de los blends y pedidos que lo usan. Para **Quitar blend**, sacalo primero de los pedidos que lo incluyen.
-- Pulsá **Guardar cambios** para actualizar el cálculo de Tueste. Revisá las tarjetas afectadas o usá **Tueste → Regenerar** para volver a proponer las bachas.
+- Pulsá **Guardar cambios** para actualizar el cálculo de Tueste. Revisá las tarjetas afectadas o usá **Tueste → Ver cálculo de tueste → Regenerar** para reconstruir la grilla de pedidos y volver a proponer las bachas.
 - Usá **Descartar** para deshacer los cambios de configuración que todavía no guardaste.

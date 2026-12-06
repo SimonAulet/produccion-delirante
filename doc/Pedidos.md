@@ -14,7 +14,8 @@ Abrí un pedido de la lista para ver sus renglones. Usá **Editar pedido → Gua
 
 - Abrí **Ver totales**. Cargá el **Stock actual** por producto en kg de tostado y, si corresponde, el **Stock necesario** que querés conservar tras cubrir los pedidos. Una celda vacía vale cero.
 - Podés editar celdas, pegar bloques de números o usar **+ Agregar columna vacía**. La **×** quita una columna de la grilla.
-- **Totales desactualizados** aparece al cambiar los pedidos guardados o la grilla. **Regenerar** reconstruye las columnas y cantidades desde la lista de pedidos y conserva ambos campos de stock.
+- **Totales de pedidos desactualizados** aparece cuando agregás, editás o borrás un pedido guardado. Los cambios directos en la grilla se reflejan en el cálculo de tueste.
+- Usá **regenerar** en ese aviso o **Tueste → Ver cálculo de tueste → Regenerar**. Ambas acciones reemplazan las columnas y cantidades editadas a mano por los pedidos guardados, y vuelven a proponer las bachas.
 
 En la barra superior, **Kg a tostar** es la diferencia entre los kg pedidos y el stock actual total, con un mínimo de cero.
 

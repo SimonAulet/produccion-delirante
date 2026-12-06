@@ -81,7 +81,8 @@ assert.deepEqual(rebuilt.products[0].orders, [0, 18, 0, 4]);
 assert.deepEqual(rebuilt.products.find(({id}) => id === 7).orders, [0, 6, 3, 3]);
 assert.equal(rebuilt.products[0].stock, 3);
 assert.equal(restorePlanning({...rebuilt, orders: savedOrders, totalsStale: false}).totalsStale, false);
-assert.equal(restorePlanning({...independentGrid, orders: savedOrders, totalsStale: false}).totalsStale, true);
+assert.equal(restorePlanning({...independentGrid, orders: migratedOrders, totalsStale: false}).totalsStale, false);
+assert.equal(restorePlanning({...independentGrid, orders: savedOrders}).totalsStale, true);
 
 const live = calculateRoast(seed).coffees;
 const initialPlan = suggestRoastPlan(live);

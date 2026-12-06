@@ -258,7 +258,7 @@ export function restorePlanning(data) {
   const orders = validateOrders(hasOrders ? data.orders : ordersFromGrid(planning), planning);
   let totalsStale = Object.hasOwn(data, 'totalsStale') ? data.totalsStale : false;
   if (typeof totalsStale !== 'boolean') throw new Error('El estado de los totales del respaldo no es válido.');
-  if (hasOrders && !totalsStale) {
+  if (hasOrders && !Object.hasOwn(data, 'totalsStale')) {
     const grid = rebuildOrderGrid(planning, orders);
     totalsStale = JSON.stringify(planning.destinations) !== JSON.stringify(grid.destinations) ||
       planning.products.some((product, index) => product.orders.some((kg, column) => kg !== grid.products[index].orders[column]));
