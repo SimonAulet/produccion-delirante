@@ -297,7 +297,7 @@ function roastView() {
         <thead><tr><th>Café</th><th>Tostado necesario · kg</th><th>Merma</th><th>Verde necesario · kg</th><th>Carga · kg/bacha</th><th>Bachas equivalentes</th></tr></thead>
         <tbody>${rows}<tr class="total"><td>Total</td><td>${fmt(totals.roasted)}</td><td>—</td><td>${fmt(totals.green)}</td><td>—</td><td>—</td></tr></tbody>
       </table></div>
-      <div class="hint">El cálculo incluye los cafés que van a los blends. Verde necesario = tostado necesario ÷ (1 − merma).</div></div>
+      <div class="hint">El cálculo aplica el stock tostado disponible a los pedidos directos y a los componentes de los blends. Verde necesario = tostado necesario ÷ (1 − merma).</div></div>
     </details>`;
 }
 

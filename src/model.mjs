@@ -224,16 +224,24 @@ export function orderBalances(s) {
 
 export function calculate(s) {
   const products = orderBalances(s);
-  const roastedByCoffee = new Map(s.origins.map(({id}) => [id, 0]));
+  const blendNeeds = new Map(s.origins.map(({id}) => [id, 0]));
+  const directBalances = new Map();
   s.products.forEach((product, index) => {
-    const need = products[index].need;
-    const recipe = product.components ?? [{coffeeId: product.coffeeId, share: 1}];
-    for (const {coffeeId, share} of recipe) {
-      roastedByCoffee.set(coffeeId, roastedByCoffee.get(coffeeId) + need * share);
+    const {need, surplus} = products[index];
+    if (!product.components) {
+      directBalances.set(product.coffeeId, {need, surplus, stock: product.stock});
+      return;
+    }
+    for (const {coffeeId, share} of product.components) {
+      blendNeeds.set(coffeeId, blendNeeds.get(coffeeId) + need * share);
     }
   });
   const origins = s.origins.map(o => {
-    const roasted = roastedByCoffee.get(o.id);
+    const {need = 0, surplus = 0, stock = 0} = directBalances.get(o.id) ?? {};
+    const missingForBlends = blendNeeds.get(o.id) - surplus;
+    // Al usar el excedente, evitá que un residuo del cálculo con decimales genere una bacha.
+    const tolerance = surplus > 0 ? stock * Number.EPSILON * 4 : 0;
+    const roasted = need + (missingForBlends <= tolerance ? 0 : missingForBlends);
     const green = roasted / (1 - o.loss);
     return {roasted, green, batches: green / o.batch};
   });

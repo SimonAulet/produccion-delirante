@@ -16,6 +16,33 @@ const bad=structuredClone(seed);bad.origins[0].loss=1;assert.throws(()=>validate
 assert.equal(numeric('15,4'),15.4);assert.equal(numeric(''),0);assert.throws(()=>numeric('-2'));assert.throws(()=>numeric('1.000,5'));
 assert.deepEqual(validate(JSON.parse(JSON.stringify(seed))),seed);
 
+const blendFixture = structuredClone(seed);
+for (const product of blendFixture.products) {
+  product.stock = product.id === 2 ? 10 : 0;
+  product.target = 0;
+}
+const blendOrder = {name: 'Pedido con blend', lines: [{productId: 2, quantity: 5}, {productId: 1, quantity: 10}]};
+const {coffees: blendCoffees} = calculateRoast(rebuildOrderGrid(blendFixture, [blendOrder]));
+assert.deepEqual(blendCoffees.slice(0, 3).map(({roasted}) => roasted), [0, 4, 1]);
+assert.deepEqual(suggestRoastPlan(blendCoffees).map(({coffeeId}) => coffeeId), [2, 3]);
+
+const sharedStock = structuredClone(blendFixture);
+sharedStock.products.find(({id}) => id === 1).stock = 4;
+sharedStock.products.find(({id}) => id === 1).target = 2;
+sharedStock.products.find(({id}) => id === 2).target = 2;
+sharedStock.products.push({
+  id: 12, name: 'Otro blend', stock: 2, target: 0, orders: [0, 0, 0],
+  components: [{coffeeId: 1, share: .5}, {coffeeId: 2, share: .5}], lotId: 1,
+});
+const combinedOrder = {...blendOrder, lines: [...blendOrder.lines, {productId: 12, quantity: 6}]};
+const {coffees: sharedCoffees} = calculateRoast(rebuildOrderGrid(sharedStock, [combinedOrder]));
+assert.deepEqual(sharedCoffees.slice(0, 3).map(({roasted}) => roasted), [3, 5.2, .8]);
+
+const fractionalStock = structuredClone(blendFixture);
+fractionalStock.products.find(({id}) => id === 2).stock = .3;
+const fractionalOrder = {name: 'Pedido fraccionado', lines: [{productId: 2, quantity: .2}, {productId: 1, quantity: .2}]};
+assert.equal(calculateRoast(rebuildOrderGrid(fractionalStock, [fractionalOrder])).coffees[0].roasted, 0);
+
 const legacy = {
   ...originalSeed,
   origins: originalSeed.origins.map(({id, ...coffee}) => coffee),
