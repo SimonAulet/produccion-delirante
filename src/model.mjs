@@ -182,11 +182,14 @@ function productQuantities(lines) {
   return quantities;
 }
 
-export function replaceCurrentStock(planning, lines) {
+export function addCurrentStock(planning, lines) {
   const quantities = productQuantities(lines);
   return {
     ...planning,
-    products: planning.products.map(product => ({...product, stock: quantities.get(product.id) ?? 0})),
+    products: planning.products.map(product => ({
+      ...product,
+      stock: product.stock + (quantities.get(product.id) ?? 0),
+    })),
   };
 }
 

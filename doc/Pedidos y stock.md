@@ -1,0 +1,27 @@
+# Pedidos y stock
+
+Las tres pestañas comparten el resumen superior, que muestra la cantidad de pedidos, los kg pedidos, los kg en stock y los **Kg a tostar**. Este último valor resta el stock actual total a los kg pedidos, con un mínimo de cero.
+
+Firefox guarda la planificación para la ubicación de `index.html`. **Exportar respaldo** descarga una copia en JSON. **Importar** recupera una copia y reemplaza la planificación actual tras confirmar.
+
+## Pedidos y stock
+
+La pestaña muestra los pedidos guardados y el peso total de cada uno. Cada pedido tiene un nombre y renglones con un café o blend y su cantidad en kg. **+ Cargar pedido** abre el editor y **Agregar pedido** guarda el pedido en la lista. El buscador muestra sugerencias que se pueden elegir con **Tab** o con un clic. Desde el campo de kg, **Tab** abre otro renglón.
+
+Al abrir un pedido guardado se ven sus renglones y las opciones **Editar pedido** y **Borrar**. **Guardar pedido** aplica las ediciones al pedido abierto. **Limpiar pedidos** borra toda la lista tras confirmar.
+
+**Ver totales** muestra los blends primero, una columna por pedido y ambos stocks por producto. Las cantidades de los pedidos se pueden editar o pegar desde una planilla. Una celda vacía vale cero. **+ Agregar columna vacía** agrega una columna manual y **×** quita la columna correspondiente. Las ediciones directas en la grilla actualizan el cálculo de tueste.
+
+Al agregar, editar o borrar pedidos guardados, aparece el aviso **Totales de pedidos desactualizados** y se marcan en amarillo **Pedidos y stock** y **Tueste**. **Regenerar**, tanto en el aviso como en la grilla, reconstruye las columnas y las cantidades a partir de los pedidos guardados. Suma los renglones repetidos de cada producto dentro de su pedido, reemplaza las ediciones manuales de la grilla y conserva ambos stocks. **Tueste** sigue marcado hasta regenerar las bachas en **Plan de tueste**.
+
+## Stock actual
+
+La pestaña muestra los kg de café tostado disponibles por producto. Editar una celda fija el saldo de ese producto y lo guarda automáticamente. Una celda vacía vale cero. **Vaciar** deja en cero todos los saldos de esta pestaña.
+
+**Ingresar stock** abre una ventana con el mismo buscador de cafés y blends que los pedidos. **Guardar** suma los kg de todos los renglones al saldo de cada producto. Los productos omitidos conservan su saldo. Si Brasil tiene 10 kg y la carga incluye dos renglones de Brasil, uno de 3 kg y otro de 5 kg, el saldo queda en **18 kg**. Si el producto parte de cero, el saldo queda en **8 kg**.
+
+## Stock necesario
+
+La pestaña muestra los kg que se quieren conservar por producto después de cubrir los pedidos. Editar una celda fija ese objetivo y lo guarda automáticamente. Una celda vacía vale cero. **Vaciar** deja en cero todos los objetivos de esta pestaña.
+
+En **Ver totales**, la grilla compara el stock actual de cada producto con la suma de los pedidos y el stock necesario. **Falta producir** muestra cuántos kg faltan para cubrir esa suma. **Excedente** muestra cuántos kg quedan por encima.

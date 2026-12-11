@@ -34,7 +34,7 @@ html { scroll-padding-top: 120px; }
 .stock-panel .panel-head { flex-wrap: wrap; }
 .stock-panel th:first-child, .stock-panel td:first-child { min-width: 0; position: static; }
 .stock-panel th:last-child, .stock-panel td:last-child { width: 132px; }
-#stock-replacement { margin: 0; font-size: .875rem; }
+#stock-entry-hint { margin: 0; font-size: .875rem; }
 .planning-summary {
   position: sticky;
   top: 0;
@@ -432,7 +432,7 @@ html { scroll-padding-top: 120px; }
         <label for="order-name">Nombre del pedido</label>
         <input id="order-name" maxlength="100" required autocomplete="off">
       </div>
-      <p id="stock-replacement" hidden>Al guardar, se reemplaza el conteo completo. Los productos que omitas quedan en cero.</p>
+      <p id="stock-entry-hint" hidden>Al guardar, los kg ingresados se suman al stock actual de cada producto.</p>
       <p id="order-keys">Escribí para buscar. Usá Tab para elegir la sugerencia y pasar a los kg. Después, Tab abre otro renglón.</p>
       <div class="order-line-labels" aria-hidden="true"><span>Café o blend</span><span>Kg</span></div>
       <div id="order-lines"></div>
@@ -632,11 +632,14 @@ function productQuantities(lines) {
   return quantities;
 }
 
-function replaceCurrentStock(planning, lines) {
+function addCurrentStock(planning, lines) {
   const quantities = productQuantities(lines);
   return {
     ...planning,
-    products: planning.products.map(product => ({...product, stock: quantities.get(product.id) ?? 0})),
+    products: planning.products.map(product => ({
+      ...product,
+      stock: product.stock + (quantities.get(product.id) ?? 0),
+    })),
   };
 }
 
@@ -948,7 +951,7 @@ function stockView() {
     <div class="panel-head">
       <div><h2 id="stock-heading">${title}</h2><p>${hint}</p></div>
       ${rows ? `<div class="actions">
-        ${current ? '<button id="load-stock" class="primary" type="button">Ingresar stock actual</button>' : ''}
+        ${current ? '<button id="load-stock" class="primary" type="button">Ingresar stock</button>' : ''}
         <button id="clear-stock" type="button" aria-label="Vaciar ${title.toLowerCase()}">Vaciar</button>
       </div>` : ''}
     </div>
@@ -1649,9 +1652,9 @@ function openOrderDialog({index = null, stock = false} = {}) {
   name.value = order?.name ?? '';
   name.required = !stock;
   $('#order-name-field').hidden = stock;
-  $('#stock-replacement').hidden = !stock;
-  $('#order-title').textContent = stock ? 'Ingresar stock actual' : order ? 'Editar pedido' : 'Cargar pedido';
-  $('#submit-order').textContent = stock ? 'Guardar stock actual' : order ? 'Guardar pedido' : 'Agregar pedido';
+  $('#stock-entry-hint').hidden = !stock;
+  $('#order-title').textContent = stock ? 'Ingresar stock' : order ? 'Editar pedido' : 'Cargar pedido';
+  $('#submit-order').textContent = stock ? 'Guardar' : order ? 'Guardar pedido' : 'Agregar pedido';
   orderLines.replaceChildren();
   orderError.textContent = '';
   orderLineId = 0;
@@ -1843,7 +1846,7 @@ $('#order-form').onsubmit = e => {
   try {
     const lines = Array.from(orderLines.children, readOrderLine).filter(Boolean);
     if (loadingStock) {
-      commitGrid(replaceCurrentStock(state, lines), 'Stock actual guardado');
+      commitGrid(addCurrentStock(state, lines), 'Stock actual guardado');
       orderDialog.close();
       notice();
       render();

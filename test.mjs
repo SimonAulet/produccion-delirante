@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,rebuildOrderGrid,replaceCurrentStock,productLots} from './src/model.mjs';
+import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,rebuildOrderGrid,addCurrentStock,productLots} from './src/model.mjs';
 const originalSeed = JSON.parse(fs.readFileSync(new URL('./src/seed.json', import.meta.url)));
 const seed = validate(originalSeed);
 const c = calculate(seed);
@@ -85,14 +85,23 @@ assert.equal(restorePlanning({...rebuilt, orders: savedOrders, totalsStale: fals
 assert.equal(restorePlanning({...independentGrid, orders: migratedOrders, totalsStale: false}).totalsStale, false);
 assert.equal(restorePlanning({...independentGrid, orders: savedOrders}).totalsStale, true);
 
-const newStock = validate(replaceCurrentStock(rebuilt, entered.lines));
-assert.equal(newStock.products.find(({id}) => id === 7).stock, 3);
-assert.equal(newStock.products.find(({id}) => id === 1).stock, 4);
-assert.ok(newStock.products.filter(({id}) => ![1, 7].includes(id)).every(({stock}) => stock === 0));
-assert.deepEqual(newStock.products.map(({target, orders}) => ({target, orders})),
-  rebuilt.products.map(({target, orders}) => ({target, orders})));
+const stockBefore = structuredClone(rebuilt);
+stockBefore.products.find(({id}) => id === 2).stock = 10;
+const stockLines = [{productId: 2, quantity: 3}, {productId: 2, quantity: 5}];
+const stockFor = (planning, id) => planning.products.find(product => product.id === id).stock;
+assert.equal(stockFor(addCurrentStock(stockBefore, stockLines.slice(0, 1)), 2), 13);
+const newStock = validate(addCurrentStock(stockBefore, [...stockLines, {productId: 7, quantity: 2.5}]));
+assert.equal(stockFor(newStock, 2), 18);
+assert.equal(stockFor(newStock, 7), 2.5);
+assert.equal(stockFor(stockBefore, 2), 10);
+assert.deepEqual(newStock.products.filter(({id}) => ![2, 7].includes(id)),
+  stockBefore.products.filter(({id}) => ![2, 7].includes(id)));
+assert.deepEqual(newStock.products.map(({stock, ...product}) => product),
+  stockBefore.products.map(({stock, ...product}) => product));
 assert.deepEqual(rebuildOrderGrid(newStock, savedOrders), newStock);
-assert.ok(replaceCurrentStock(newStock, []).products.every(({stock}) => stock === 0));
+assert.deepEqual(addCurrentStock(newStock, []), newStock);
+const stockAfterReload = restorePlanning(JSON.parse(JSON.stringify(newStock))).planning;
+assert.equal(stockFor(addCurrentStock(stockAfterReload, stockLines.slice(0, 1)), 2), 21);
 
 const live = calculateRoast(seed).coffees;
 const initialPlan = suggestRoastPlan(live);
@@ -144,9 +153,9 @@ assert.equal(lotsByProduct.get('Blend Delirante').number, '001469');
 assert.equal(lotsByProduct.get('Perú Caturra').date, '2026-12-07');
 assert.deepEqual(lotsAfterReload.roastPlan, manual);
 assert.deepEqual(calculate(lotsAfterReload.planning), c);
-assert.deepEqual(validate(replaceCurrentStock(lotsAfterReload.planning, [])).lots, withLots.lots);
+assert.deepEqual(validate(addCurrentStock(lotsAfterReload.planning, [])).lots, withLots.lots);
 assert.throws(() => validate({...withLots, lots: withLots.lots.slice(1)}), /General/);
 assert.throws(() => validate({...withLots, lots: withLots.lots.slice(0, 2)}), /Elegí un lote/);
 assert.throws(() => validate({...withLots, lots: [...withLots.lots, {id: 4, name: 'general'}]}), /nombres únicos/);
 assert.throws(() => validate({...withLots, lots: [{...withLots.lots[0], date: '2026-02-30'}, ...withLots.lots.slice(1)]}), /fecha válida/);
-console.log('OK: cálculos, pedidos, migración, respaldos, plan editable de bachas y lotes.');
+console.log('OK: cálculos, pedidos, stock, migración, respaldos, plan editable de bachas y lotes.');

@@ -31,7 +31,7 @@ html { scroll-padding-top: 120px; }
 .stock-panel .panel-head { flex-wrap: wrap; }
 .stock-panel th:first-child, .stock-panel td:first-child { min-width: 0; position: static; }
 .stock-panel th:last-child, .stock-panel td:last-child { width: 132px; }
-#stock-replacement { margin: 0; font-size: .875rem; }
+#stock-entry-hint { margin: 0; font-size: .875rem; }
 .planning-summary {
   position: sticky;
   top: 0;

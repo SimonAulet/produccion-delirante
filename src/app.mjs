@@ -1,4 +1,4 @@
-import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, rebuildOrderGrid, replaceCurrentStock, productLots} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, rebuildOrderGrid, addCurrentStock, productLots} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const key = 'produccion-delirante';
@@ -178,7 +178,7 @@ function stockView() {
     <div class="panel-head">
       <div><h2 id="stock-heading">${title}</h2><p>${hint}</p></div>
       ${rows ? `<div class="actions">
-        ${current ? '<button id="load-stock" class="primary" type="button">Ingresar stock actual</button>' : ''}
+        ${current ? '<button id="load-stock" class="primary" type="button">Ingresar stock</button>' : ''}
         <button id="clear-stock" type="button" aria-label="Vaciar ${title.toLowerCase()}">Vaciar</button>
       </div>` : ''}
     </div>
@@ -879,9 +879,9 @@ function openOrderDialog({index = null, stock = false} = {}) {
   name.value = order?.name ?? '';
   name.required = !stock;
   $('#order-name-field').hidden = stock;
-  $('#stock-replacement').hidden = !stock;
-  $('#order-title').textContent = stock ? 'Ingresar stock actual' : order ? 'Editar pedido' : 'Cargar pedido';
-  $('#submit-order').textContent = stock ? 'Guardar stock actual' : order ? 'Guardar pedido' : 'Agregar pedido';
+  $('#stock-entry-hint').hidden = !stock;
+  $('#order-title').textContent = stock ? 'Ingresar stock' : order ? 'Editar pedido' : 'Cargar pedido';
+  $('#submit-order').textContent = stock ? 'Guardar' : order ? 'Guardar pedido' : 'Agregar pedido';
   orderLines.replaceChildren();
   orderError.textContent = '';
   orderLineId = 0;
@@ -1073,7 +1073,7 @@ $('#order-form').onsubmit = e => {
   try {
     const lines = Array.from(orderLines.children, readOrderLine).filter(Boolean);
     if (loadingStock) {
-      commitGrid(replaceCurrentStock(state, lines), 'Stock actual guardado');
+      commitGrid(addCurrentStock(state, lines), 'Stock actual guardado');
       orderDialog.close();
       notice();
       render();
