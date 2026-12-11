@@ -1,4 +1,4 @@
-import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, rebuildOrderGrid, addCurrentStock, productLots, productionDate} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, rebuildOrderGrid, addCurrentStock, productLots, productionDate, resetLots} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
@@ -317,7 +317,10 @@ function roastLotsView() {
     </fieldset>`;
   }).join('');
   return `<section class="panel" aria-labelledby="roast-lots-title">
-    <div class="panel-head"><h2 id="roast-lots-title">Lotes y fechas</h2></div>
+    <div class="panel-head">
+      <h2 id="roast-lots-title">Lotes y fechas</h2>
+      <button id="reset-roast-lots" type="button">Reiniciar lotes</button>
+    </div>
     <form id="roast-lots-form">
       ${fields}
       <div class="actions">
@@ -326,6 +329,15 @@ function roastLotsView() {
       </div>
     </form>
   </section>`;
+}
+
+function saveRoastLots(lots, message, buttonSelector) {
+  state = validate({...state, lots});
+  dirty = false;
+  save(message);
+  notice();
+  render();
+  $(buttonSelector).focus({preventScroll: true});
 }
 
 $('#content').addEventListener('submit', e => {
@@ -338,12 +350,7 @@ $('#content').addEventListener('submit', e => {
       number: fields.get(`number-${lot.id}`),
       date: fields.get(`date-${lot.id}`),
     }));
-    state = validate({...state, lots});
-    dirty = false;
-    save('Lotes y fechas guardados');
-    notice();
-    render();
-    $('#save-roast-lots').focus({preventScroll: true});
+    saveRoastLots(lots, 'Lotes y fechas guardados', '#save-roast-lots');
   } catch (err) {
     notice(err.message);
   }
@@ -885,6 +892,8 @@ $('#content').addEventListener('click', e => {
     if (tab === 'config') {
       if (b.id === 'save-config') saveConfig();
       else editCatalog(b);
+    } else if (b.id === 'reset-roast-lots') {
+      saveRoastLots(resetLots(state.lots, productionDate()), 'Lotes reiniciados', '#reset-roast-lots');
     } else if (b.dataset.regenerate) {
       regeneratePlanning(b.dataset.regenerate);
       notice();

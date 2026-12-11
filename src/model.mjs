@@ -331,10 +331,14 @@ export function restorePlanning(data) {
   return {planning, orders, totalsStale, roastPlan: restoreRoastPlan(data, planning), roastPlanStale};
 }
 
+export function resetLots(lots, date) {
+  return lots.map(lot => ({...lot, date, number: ''}));
+}
+
 export function startProduction(previous, date) {
   const planning = rebuildOrderGrid(previous, []);
   planning.products = planning.products.map(product => ({...product, stock: 0}));
-  planning.lots = planning.lots.map(lot => ({...lot, date, number: ''}));
+  planning.lots = resetLots(planning.lots, date);
   const calculation = calculateRoast(planning);
   return {...planning, orders: [], totalsStale: false, roastPlan: suggestRoastPlan(calculation.coffees), roastPlanStale: false};
 }
