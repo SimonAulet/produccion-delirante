@@ -27,6 +27,12 @@ html { scroll-padding-top: 120px; }
 .section-nav button:focus-visible { outline-color: #2b5f8f; outline-offset: -2px; }
 .section-subnav { display: grid; margin-left: 9px; padding-left: 4px; border-left: 1px solid var(--line); }
 .section-subnav button { font-size: .8125rem; font-weight: 500; }
+.backup { flex-wrap: wrap; }
+#retry-d1 { margin-top: 6px; }
+.history-content { padding: 16px 24px 24px; }
+.history-content select { max-width: 100%; margin-left: 8px; padding: 6px 8px; }
+.history-content h3 { margin-top: 20px; }
+.history-content details { margin-block: 8px; }
 .stock-panel { max-width: 660px; }
 .stock-panel .panel-head { flex-wrap: wrap; }
 .stock-panel th:first-child, .stock-panel td:first-child { min-width: 0; position: static; }

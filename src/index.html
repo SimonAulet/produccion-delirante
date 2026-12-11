@@ -2,7 +2,15 @@
 <html lang="es">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>produccion-delirante</title><meta name="description" content="Pedidos, stock y cálculo de tueste de Café Delirante."><link rel="stylesheet" href="style.css"></head>
 <body>
-<header class="top"><a class="brand" href="#pedidos" aria-label="Café Delirante · Pedidos"><img class="brand-logo" src="../logo.png" alt="Café Delirante"></a><div class="storage"><span id="saved" role="status">Cargando datos…</span><small id="storage-hint">Guardado en este navegador</small></div><div class="backup"><button id="export">Exportar respaldo</button><button id="import">Importar</button><input id="file" type="file" accept="application/json,.json" hidden></div></header>
+<header class="top">
+  <a class="brand" href="#pedidos" aria-label="Café Delirante · Pedidos"><img class="brand-logo" src="../logo.png" alt="Café Delirante"></a>
+  <div class="storage"><span id="saved" role="status">Cargando datos…</span><small id="storage-hint"></small><button id="retry-d1" type="button" hidden>Reintentar guardado</button></div>
+  <div class="backup">
+    <button id="export" type="button">Exportar respaldo</button><button id="import" type="button">Importar</button>
+    <button id="restart-production" class="primary" type="button" hidden>Reiniciar producción</button>
+    <input id="file" type="file" accept="application/json,.json" hidden>
+  </div>
+</header>
 <main>
 <div class="planning-summary">
   <div class="planning-status">
@@ -33,10 +41,11 @@
       <button data-tab="roast-lots">Lotes y fechas</button>
     </div>
     <button data-tab="config">Configuración</button>
+    <button data-tab="history" hidden>Historial</button>
   </nav>
   <div class="workspace-content"><div id="notice" role="alert" hidden></div><section id="content" aria-live="off"></section></div>
 </div>
-<footer><span>Una planificación · Stock manual · Sin sincronización entre dispositivos</span></footer></main>
+<footer><span>Historial de producción · Stock manual</span></footer></main>
 <dialog id="add-lot-dialog" aria-labelledby="add-lot-title">
   <form id="add-lot-form" method="dialog">
     <h2 id="add-lot-title">Agregar lote</h2>

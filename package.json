@@ -1,0 +1,11 @@
+{
+  "name": "produccion-delirante",
+  "private": true,
+  "scripts": {
+    "dev:d1": "node build-local.mjs && wrangler d1 migrations apply produccion-delirante-local --local && wrangler dev --ip 127.0.0.1 --port 8787",
+    "test": "node test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.173.1"
+  }
+}

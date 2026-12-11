@@ -2,7 +2,9 @@
 
 Las tres pestañas comparten el resumen superior, que muestra la cantidad de pedidos, los kg pedidos, los kg en stock y los **Kg a tostar**. Este último valor resta el stock actual total a los kg pedidos, con un mínimo de cero.
 
-Firefox guarda la planificación para la ubicación de `index.html`. **Exportar respaldo** descarga una copia en JSON. **Importar** recupera una copia y reemplaza la planificación actual tras confirmar.
+El servidor local guarda la planificación en su base D1. **Exportar respaldo** descarga una copia en JSON de la planificación actual. **Importar** recupera una copia y reemplaza la planificación actual tras confirmar.
+
+La planificación abre en la jornada de hoy según la hora de Buenos Aires. Al cambiar de fecha, o al confirmar **Reiniciar producción**, la jornada anterior queda disponible en **Historial**. La nueva jornada empieza con los pedidos vacíos, el stock actual en cero, los lotes con la fecha de hoy y el número vacío, y el plan de tueste regenerado con el stock necesario vigente. Al avanzar a otra jornada se descartan las ediciones de formularios que todavía estén sin guardar.
 
 ## Pedidos y stock
 

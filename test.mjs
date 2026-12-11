@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,rebuildOrderGrid,addCurrentStock,productLots} from './src/model.mjs';
+import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,rebuildOrderGrid,addCurrentStock,productLots,productionDate,startProduction} from './src/model.mjs';
 const originalSeed = JSON.parse(fs.readFileSync(new URL('./src/seed.json', import.meta.url)));
 const seed = validate(originalSeed);
 const c = calculate(seed);
@@ -158,4 +158,17 @@ assert.throws(() => validate({...withLots, lots: withLots.lots.slice(1)}), /Gene
 assert.throws(() => validate({...withLots, lots: withLots.lots.slice(0, 2)}), /Elegí un lote/);
 assert.throws(() => validate({...withLots, lots: [...withLots.lots, {id: 4, name: 'general'}]}), /nombres únicos/);
 assert.throws(() => validate({...withLots, lots: [{...withLots.lots[0], date: '2026-02-30'}, ...withLots.lots.slice(1)]}), /fecha válida/);
-console.log('OK: cálculos, pedidos, stock, migración, respaldos, plan editable de bachas y lotes.');
+
+assert.equal(productionDate(new Date('2026-12-12T02:59:59Z')), '2026-12-11');
+assert.equal(productionDate(new Date('2026-12-12T03:00:00Z')), '2026-12-12');
+const reset = startProduction(withLots, '2026-12-12');
+assert.deepEqual(reset.orders, []);
+assert.deepEqual(reset.destinations, []);
+assert.ok(reset.products.every(({stock, orders}) => stock === 0 && orders.length === 0));
+assert.deepEqual(reset.products.map(({target}) => target), withLots.products.map(({target}) => target));
+assert.deepEqual(reset.lots, withLots.lots.map(lot => ({...lot, number: '', date: '2026-12-12'})));
+assert.deepEqual(productLots(reset).map(({lot}) => lot.id), productLots(withLots).map(({lot}) => lot.id));
+assert.ok(reset.roastPlan.length > 0);
+assert.ok(roastCards(calculateRoast(reset).coffees, reset.roastPlan).every(({needsReview}) => !needsReview));
+assert.deepEqual(restorePlanning(reset).planning, validate(reset));
+console.log('OK: cálculos, pedidos, stock, migración, respaldos, plan editable de bachas, lotes y reinicio de producción.');

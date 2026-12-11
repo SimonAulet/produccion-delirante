@@ -1,0 +1,12 @@
+{
+  "name": "produccion-delirante",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-06-01",
+  "assets": {"directory": "dist/client", "binding": "ASSETS"},
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "produccion-delirante-local",
+    "database_id": "00000000-0000-4000-8000-000000000001",
+    "migrations_dir": "drizzle"
+  }]
+}

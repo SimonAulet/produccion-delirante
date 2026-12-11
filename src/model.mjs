@@ -12,6 +12,14 @@ const validName = name => typeof name === 'string' && !!name.trim() && name.leng
 const nameKey = name => name.trim().toLowerCase();
 const validTotal = shares => Math.abs(shares.reduce((sum, share) => sum + share, 0) - 1) <= 1e-8;
 const generalLot = {id: 1, name: 'General', number: '', date: ''};
+const productionDay = new Intl.DateTimeFormat('es-AR', {
+  timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
+export function productionDate(date = new Date()) {
+  const {year, month, day} = Object.fromEntries(productionDay.formatToParts(date).map(({type, value}) => [type, value]));
+  return `${year}-${month}-${day}`;
+}
 
 function validateNames(names, label) {
   if (!names.every(validName) || new Set(names.map(nameKey)).size !== names.length) {
@@ -321,4 +329,12 @@ export function restorePlanning(data) {
   if (typeof roastPlanStale !== 'boolean') throw new Error('El estado del plan de tueste del respaldo no es válido.');
   orderBalances(planning);
   return {planning, orders, totalsStale, roastPlan: restoreRoastPlan(data, planning), roastPlanStale};
+}
+
+export function startProduction(previous, date) {
+  const planning = rebuildOrderGrid(previous, []);
+  planning.products = planning.products.map(product => ({...product, stock: 0}));
+  planning.lots = planning.lots.map(lot => ({...lot, date, number: ''}));
+  const calculation = calculateRoast(planning);
+  return {...planning, orders: [], totalsStale: false, roastPlan: suggestRoastPlan(calculation.coffees), roastPlanStale: false};
 }

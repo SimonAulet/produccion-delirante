@@ -1,8 +1,8 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
 const sources = new URL('./src/', import.meta.url);
-const [template, css, model, app, data, logo] = await Promise.all([
-  ...['index.html', 'style.css', 'model.mjs', 'app.mjs', 'seed.json'].map(
+const [template, css, model, app, logo] = await Promise.all([
+  ...['index.html', 'style.css', 'model.mjs', 'app.mjs'].map(
     file => readFile(new URL(file, sources), 'utf8'),
   ),
   readFile(new URL('./logo.png', import.meta.url)),
@@ -22,11 +22,12 @@ if (/<\/script/i.test(script) || /<\/style/i.test(css)) {
   throw new Error('El código contiene un cierre HTML que impide incrustarlo directamente.');
 }
 
-const seed = JSON.stringify(JSON.parse(data)).replace(/</g, '\\u003c');
-const standalone = template
+const page = template
   .replace(logoSource, () => `src="data:image/png;base64,${logo.toString('base64')}"`)
   .replace(stylesheetTag, () => `<style>\n${css.trim()}\n</style>`)
-  .replace(scriptTag, () => `<script type="application/json" id="initial-data">${seed}</script>\n<script type="module">\n${script}\n</script>`);
+  .replace(scriptTag, () => `<script type="module">\n${script}\n</script>`);
 
-await writeFile(new URL('./index.html', import.meta.url), standalone);
-console.log('Generado index.html para abrir con doble clic.');
+const output = new URL('./dist/client/', import.meta.url);
+await mkdir(output, {recursive: true});
+await writeFile(new URL('index.html', output), page);
+console.log('Generado dist/client/index.html para el servidor local.');

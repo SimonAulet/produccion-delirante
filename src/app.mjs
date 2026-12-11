@@ -1,43 +1,105 @@
-import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, rebuildOrderGrid, addCurrentStock, productLots} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, rebuildOrderGrid, addCurrentStock, productLots, productionDate} from './model.mjs';
 
 const $ = s => document.querySelector(s);
-const key = 'produccion-delirante';
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
 const signedKg = new Intl.NumberFormat('es-AR', {maximumFractionDigits: 2, signDisplay: 'exceptZero'});
 const preciseKg = new Intl.NumberFormat('es-AR', {useGrouping: false, maximumSignificantDigits: 21});
 const planningTimeZone = 'America/Argentina/Buenos_Aires';
 const planningDate = new Intl.DateTimeFormat('es-AR', {dateStyle: 'medium', timeZone: planningTimeZone});
-const lotDateInput = new Intl.DateTimeFormat('es-AR', {
-  year: 'numeric', month: '2-digit', day: '2-digit', timeZone: planningTimeZone,
-});
+const historyTime = new Intl.DateTimeFormat('es-AR', {timeStyle: 'medium', timeZone: planningTimeZone});
 const raw = n => n === 0 ? '' : Number(n.toPrecision(12)).toLocaleString('es-AR', {useGrouping: false, maximumFractionDigits: 12});
 const esc = x => String(x).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 let state, roastPlan, liveRoast, orders, totalsStale, roastPlanStale, draft, tab = 'pedidos', dirty = false;
 let totalsOpen = false;
 let roastCalculationOpen = false;
+let session, saveQueue = Promise.resolve(), pendingSaves = 0, saveError = null, changingSession = false;
+let historyEntries, historyRecord, historySelection, historyError = '';
 
 function notice(msg = '') {
   $('#notice').textContent = msg;
   $('#notice').hidden = !msg;
 }
 
-function storageUnavailable() {
-  $('#saved').textContent = 'Guardado automático no disponible';
-  $('#storage-hint').textContent = 'Exportá un respaldo antes de cerrar';
-}
-
 function planningBackup() {
   return {...state, roastPlan, orders, totalsStale, roastPlanStale};
 }
 
-function save(message = 'Cambios guardados') {
-  try {
-    localStorage.setItem(key, JSON.stringify(planningBackup()));
-    $('#saved').textContent = message;
-    $('#storage-hint').textContent = 'Guardado en este navegador';
-  } catch {
-    storageUnavailable();
+async function d1Request(path, method = 'GET', payload) {
+  const response = await fetch(`/api/${path}`, {
+    method,
+    ...(payload && {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)}),
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    const err = new Error(result.error);
+    err.status = response.status;
+    throw err;
   }
+  return result;
+}
+
+function save(message = 'Cambios guardados') {
+  const snapshot = planningBackup();
+  pendingSaves++;
+  $('#saved').textContent = 'Guardando…';
+  saveQueue = saveQueue.then(async () => {
+    try {
+      const {id, revision} = session;
+      const result = await d1Request('jornada', 'PUT', {id, revision, snapshot});
+      session.revision = result.revision;
+      saveError = null;
+      $('#saved').textContent = pendingSaves === 1 ? message : 'Guardando…';
+      $('#storage-hint').textContent = 'Guardado en D1';
+      $('#retry-d1').hidden = true;
+    } catch (err) {
+      saveError = err;
+      $('#saved').textContent = 'Cambios pendientes de guardar';
+      $('#storage-hint').textContent = err.status === 409 ? err.message : 'No se pudo guardar en D1';
+      $('#retry-d1').hidden = err.status === 409;
+    } finally {
+      pendingSaves--;
+    }
+  });
+}
+
+function applySession({snapshot, ...metadata}) {
+  ({planning: state, roastPlan, orders, totalsStale, roastPlanStale} = restorePlanning(snapshot));
+  session = metadata;
+  dirty = false;
+  draft = structuredClone(state);
+}
+
+async function changeSession(reset = false) {
+  if (changingSession) return;
+  changingSession = true;
+  $('main').inert = true;
+  $('#restart-production').disabled = true;
+  $('#import').disabled = true;
+  try {
+    await saveQueue;
+    if (saveError) throw saveError;
+    const {id, revision} = session;
+    const next = reset ? await d1Request('reiniciar', 'POST', {id, revision}) : await d1Request('jornada');
+    applySession(next);
+    document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+    $('#saved').textContent = reset ? 'Producción reiniciada' : 'Nueva jornada';
+    notice();
+    render();
+    if (tab === 'history') void loadHistory();
+  } catch (err) {
+    notice(err.message);
+  } finally {
+    changingSession = false;
+    $('main').inert = false;
+    $('#restart-production').disabled = false;
+    $('#import').disabled = false;
+    if (reset) $('#restart-production').focus({preventScroll: true});
+  }
+}
+
+function checkProductionDay() {
+  refreshToday();
+  if (session && session.date < productionDate()) void changeSession();
 }
 
 function commitGrid(next, message) {
@@ -237,8 +299,7 @@ function roastView() {
 }
 
 function roastLotsView() {
-  const {year, month, day} = Object.fromEntries(lotDateInput.formatToParts().map(({type, value}) => [type, value]));
-  const today = `${year}-${month}-${day}`;
+  const today = productionDate();
   const productNames = new Map(state.lots.map(({id}) => [id, []]));
   for (const {product, lot} of productLots(state)) productNames.get(lot.id).push(product.name);
   const fields = state.lots.map(({id, name, number, date}) => {
@@ -359,6 +420,77 @@ function configLots() {
   </section>`;
 }
 
+function historyView() {
+  const options = historyEntries?.map(({id, date, openedAt}) => {
+    const label = `${planningDate.format(new Date(`${date}T12:00:00Z`))} · ${historyTime.format(new Date(openedAt))}`;
+    return `<option value="${id}"${id === historySelection ? ' selected' : ''}>${esc(label)}</option>`;
+  }).join('');
+  let status = historyEntries ? 'Todavía no hay jornadas anteriores.' : 'Cargando jornadas…';
+  if (historyError) status = historyError;
+  const chooser = options ? `<label for="history-session">Jornada</label>
+    <select id="history-session"><option value="">Elegí una jornada</option>${options}</select>` : '';
+  return `<section class="panel">
+    <div class="panel-head"><h2>Historial</h2></div>
+    <div class="history-content">
+      ${chooser}
+      ${!chooser || historyError ? `<p role="status">${esc(status)}</p>` : ''}
+      ${historyRecord ? historyDetails(historyRecord) : historySelection && !historyError ? '<p role="status">Cargando jornada…</p>' : ''}
+    </div>
+  </section>`;
+}
+
+function historyDetails({snapshot}) {
+  const {planning, orders: archivedOrders, roastPlan: archivedPlan} = restorePlanning(snapshot);
+  const products = new Map(planning.products.map(product => [product.id, product]));
+  const coffees = new Map(planning.origins.map(coffee => [coffee.id, coffee.name]));
+  const orderEntries = archivedOrders.map(order => `<details>
+    <summary>${esc(order.name)} · ${fmt(orderWeight(order))} kg</summary>
+    <ul>${order.lines.map(({productId, quantity}) => `<li>${esc(products.get(productId).name)} · ${fmt(quantity)} kg</li>`).join('')}</ul>
+  </details>`).join('');
+  return `<h3>Pedidos</h3>${orderEntries || '<p>Sin pedidos.</p>'}
+    <h3>Stock por producto</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Producto</th><th>Stock actual · kg</th><th>Stock necesario · kg</th></tr></thead>
+      <tbody>${gridProducts(planning.products).map(({name, stock, target}) => `<tr><td>${esc(name)}</td><td>${fmt(stock)}</td><td>${fmt(target)}</td></tr>`).join('')}</tbody>
+    </table></div>
+    <h3>Lotes</h3>
+    <ul>${planning.lots.map(({name, number, date}) => `<li>${esc(name)} · ${esc(number || 'Sin número')}${date ? ` · ${esc(date)}` : ''}</li>`).join('')}</ul>
+    <h3>Plan de tueste</h3>
+    ${archivedPlan.length ? `<ul>${archivedPlan.map(({coffeeId, batches}) => `<li>${esc(coffees.get(coffeeId))} · ${fmt(batches)} ${batches === 1 ? 'bacha' : 'bachas'}</li>`).join('')}</ul>` : '<p>Sin bachas planificadas.</p>'}`;
+}
+
+async function loadHistory() {
+  historyEntries = historySelection = historyRecord = null;
+  historyError = '';
+  render();
+  try {
+    historyEntries = await d1Request('historial');
+  } catch (err) {
+    historyError = err.message;
+  }
+  if (tab === 'history') render();
+}
+
+async function selectHistory(id) {
+  historySelection = id;
+  historyRecord = null;
+  historyError = '';
+  render();
+  $('#history-session').focus();
+  if (!id) return;
+  try {
+    const record = await d1Request(`historial/${id}`);
+    if (historySelection === id) historyRecord = record;
+  } catch (err) {
+    if (historySelection === id) historyError = err.message;
+  }
+  if (tab === 'history' && historySelection === id) {
+    const wasFocused = document.activeElement.id === 'history-session';
+    render();
+    if (wasFocused) $('#history-session').focus();
+  }
+}
+
 function configView() {
   const blends = draft.products.map((product, index) => product.components ? configBlend(product, index) : '').join('');
   return `<div class="config-toolbar">
@@ -398,6 +530,8 @@ function render() {
     $('#content').innerHTML = liveRoast ? roastView() : '';
   } else if (tab === 'roast-lots') {
     $('#content').innerHTML = roastLotsView();
+  } else if (tab === 'history') {
+    $('#content').innerHTML = historyView();
   } else {
     $('#content').innerHTML = tab === 'pedidos' ? ordersView() : tab === 'config' ? configView() : stockView();
   }
@@ -442,14 +576,15 @@ function hasInvalid() {
 }
 
 function go(next) {
-  if (next === tab) return;
+  if (!state || changingSession || next === tab) return;
   if (hasInvalid()) return notice('Corregí el valor marcado antes de continuar.');
   if (dirty && !confirm('Hay cambios sin guardar. ¿Descartarlos?')) return;
   dirty = false;
   tab = next;
   notice();
   if (tab === 'config') draft = structuredClone(state);
-  render();
+  if (tab === 'history') void loadHistory();
+  else render();
 }
 
 document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
@@ -532,6 +667,10 @@ $('#content').addEventListener('input', e => {
 
 $('#content').addEventListener('change', e => {
   const el = e.target;
+  if (el.id === 'history-session') {
+    void selectHistory(Number(el.value));
+    return;
+  }
   if (el.matches('.config-lot')) {
     const {coffeeLot, blendLot} = el.dataset;
     const product = coffeeLot === undefined ? draft.products[Number(blendLot)] : draft.origins[Number(coffeeLot)];
@@ -1100,6 +1239,7 @@ $('#order-form').onsubmit = e => {
 };
 
 $('#export').onclick = () => {
+  if (!state) return;
   if (hasInvalid() || dirty) {
     notice('Corregí los valores marcados y guardá los cambios antes de exportar.');
     return;
@@ -1108,7 +1248,7 @@ $('#export').onclick = () => {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `produccion-delirante-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `produccion-delirante-${session?.date ?? productionDate()}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
@@ -1134,46 +1274,38 @@ $('#file').onchange = async e => {
   }
 };
 
+$('#retry-d1').onclick = () => { if (session && !changingSession) void save(); };
+$('#restart-production').onclick = () => {
+  const pending = dirty || hasInvalid() ? ' Se descartarán los cambios sin guardar del formulario abierto.' : '';
+  if (confirm(`La jornada actual quedará en Historial. Se vaciarán los pedidos y el stock actual, se reiniciarán los lotes y se recalculará el tueste con el stock necesario vigente.${pending} ¿Reiniciar producción?`)) {
+    void changeSession(true);
+  }
+};
+
 window.addEventListener('beforeunload', e => {
-  if (dirty || hasInvalid()) {
+  if (dirty || hasInvalid() || pendingSaves || saveError) {
     e.preventDefault();
     e.returnValue = '';
   }
 });
 
-async function loadInitialData() {
-  const embedded = $('#initial-data');
-  if (embedded) return JSON.parse(embedded.textContent);
-  const response = await fetch('./seed.json');
-  if (!response.ok) throw new Error('No se pudieron cargar los datos iniciales.');
-  return response.json();
-}
-
 try {
-  ({planning: state, roastPlan, orders, totalsStale, roastPlanStale} = restorePlanning(await loadInitialData()));
-  $('#saved').textContent = 'Datos iniciales cargados';
-  let saved;
-  try {
-    saved = localStorage.getItem(key);
-  } catch {
-    storageUnavailable();
-  }
-  if (saved === null) {
-    save('Datos iniciales cargados');
-  } else if (saved) {
-    try {
-      const data = JSON.parse(saved);
-      ({planning: state, roastPlan, orders, totalsStale, roastPlanStale} = restorePlanning(data));
-      if (Object.hasOwn(data, 'roastPlan') && Object.hasOwn(data, 'orders')) $('#saved').textContent = 'Planificación recuperada';
-      else save('Planificación recuperada');
-    } catch {
-      notice('El guardado local no se pudo leer. Se muestran los datos iniciales.');
-      $('#saved').textContent = 'Guardado anterior inválido';
-    }
-  }
+  $('#import').disabled = true;
+  $('main').inert = true;
+  applySession(await d1Request('jornada'));
+  $('#saved').textContent = 'Jornada cargada';
+  $('#storage-hint').textContent = 'Guardado en D1';
+  $('#import').disabled = false;
+  $('main').inert = false;
+  $('#restart-production').hidden = false;
+  $('[data-tab="history"]').hidden = false;
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) checkProductionDay();
+  });
   render();
-  setInterval(refreshToday, 60_000);
+  setInterval(checkProductionDay, 60_000);
 } catch (err) {
+  $('main').inert = false;
   notice(err.message);
-  $('#content').innerHTML = '<div class="empty">No se pudo abrir la planificación. Volvé a abrir el archivo.</div>';
+  $('#content').innerHTML = '<div class="empty">No se pudo abrir la planificación. Verificá que el servidor esté en ejecución y volvé a cargar la página.</div>';
 }
