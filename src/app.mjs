@@ -274,7 +274,10 @@ function roastView() {
     <td class="computed">${fmt(o.green)}</td><td>${fmt(o.batch)}</td><td>${fmt(o.batches)}</td>
   </tr>`).join('');
   return totalsWarning(true) + `
-    <div id="roast-plan-warning" class="roast-status" role="status" hidden><strong>Plan de tueste desactualizado.</strong></div>
+    <div id="roast-plan-warning" class="roast-status" role="status" hidden>
+      <strong>Plan de tueste desactualizado.</strong>
+      <button type="button" class="text-button" data-regenerate="all">Regenerar</button>
+    </div>
     <section class="panel roast-plan" aria-labelledby="roast-plan-title">
       <div class="panel-head">
         <h2 id="roast-plan-title">Plan de tueste</h2>
