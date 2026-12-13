@@ -14,6 +14,7 @@ const singleLine = value => typeof value === 'string' && !/[\r\n]/.test(value);
 const validName = name => typeof name === 'string' && !!name.trim() && name.length <= 100;
 const nameKey = name => name.trim().toLowerCase();
 const validTotal = shares => Math.abs(shares.reduce((sum, share) => sum + share, 0) - 1) <= 1e-8;
+const validId = id => Number.isSafeInteger(id) && id > 0;
 const generalLot = {id: 1, name: 'General', number: '', date: ''};
 const productionDay = new Intl.DateTimeFormat('es-AR', {
   timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -75,6 +76,99 @@ function migrateRecipes(products, origins) {
     }
     return {...product, components};
   });
+}
+
+export function availableId(items) {
+  const ids = new Set(items.map(({id}) => id));
+  let id = 1;
+  while (ids.has(id)) id++;
+  return id;
+}
+
+function uniqueProductName(name, suffix, occupied) {
+  for (let index = 1; ; index++) {
+    const ending = index === 1 ? suffix : `${suffix} (${index})`;
+    const label = name.trim().slice(0, 100 - ending.length).trimEnd() + ending;
+    if (occupied.has(nameKey(label))) continue;
+    occupied.add(nameKey(label));
+    return label;
+  }
+}
+
+export function syncBulkProducts(ingredients, catalog) {
+  const otherProducts = catalog.filter(({kind}) => kind !== 'bulk');
+  const saved = new Map(catalog.filter(({kind}) => kind === 'bulk').map(product => [product.ingredientId, product]));
+  const customNames = ingredients.map(({id}) => saved.get(id)).filter(product => product?.customName).map(({name}) => name);
+  const occupied = new Set([...otherProducts.map(({name}) => name), ...customNames].filter(validName).map(nameKey));
+  const reserved = [...catalog];
+  const bulkProducts = ingredients.map(({id: ingredientId, name}) => {
+    const previous = saved.get(ingredientId);
+    const customName = previous?.customName ?? false;
+    const product = {
+      id: previous?.id ?? availableId(reserved),
+      kind: 'bulk',
+      ingredientId,
+      name: customName ? previous.name : uniqueProductName(name || 'Café sin nombre', ' Granel', occupied),
+      customName,
+      active: previous?.active ?? true,
+    };
+    reserved.push(product);
+    return product;
+  });
+  return [...bulkProducts, ...otherProducts];
+}
+
+function initialOrderProducts(ingredients, previous = []) {
+  if (!Array.isArray(previous)) throw new Error('El listado de cafés fraccionados no es válido.');
+  const excluded = new Set(['perucaturra', 'salvadorbl', 'salvadorblavado']);
+  const catalog = [];
+  for (const {id, ingredientId, name, weight, bulk} of previous) {
+    if (!bulk) {
+      catalog.push({id, ingredientId, name, weight, kind: 'package'});
+    } else if (!catalog.some(product => product.kind === 'bulk' && product.ingredientId === ingredientId)) {
+      const ingredient = ingredients.find(ingredient => ingredient.id === ingredientId);
+      if (ingredient) catalog.push({id, ingredientId, name, kind: 'bulk', active: true, customName: name !== `${ingredient.name} Granel`});
+    }
+  }
+  const occupied = new Set(catalog.map(({name}) => nameKey(name)));
+  for (const ingredient of ingredients) {
+    const key = nameKey(ingredient.name).normalize('NFD').replace(/[^a-z0-9]/g, '');
+    if (excluded.has(key)) continue;
+    for (const [weight, suffix] of [[0.25, ' 250g'], [1, ' 1 kg'], [3, ' 3 kg']]) {
+      if (catalog.some(product => product.kind === 'package' && product.ingredientId === ingredient.id && product.weight === weight)) continue;
+      const name = uniqueProductName(ingredient.name, suffix, occupied);
+      catalog.push({id: availableId(catalog), kind: 'package', ingredientId: ingredient.id, name, weight});
+    }
+  }
+  for (const example of ['Azucar', 'Vasos']) {
+    catalog.push({id: availableId(catalog), kind: 'other', name: uniqueProductName(example, '', occupied)});
+  }
+  return catalog;
+}
+
+function validateOrderProducts(entries, ingredients, ingredientIds) {
+  if (!Array.isArray(entries)) throw new Error('El listado de productos no es válido.');
+  const ids = new Set();
+  const bulkIngredients = new Set();
+  const catalog = entries.map(entry => {
+    const {id, kind, ingredientId, name, weight, active, customName} = entry ?? {};
+    if (!validId(id) || ids.has(id)) throw new Error('El listado de productos contiene referencias inválidas.');
+    ids.add(id);
+    if (kind === 'other') return {id, kind, name};
+    if (kind === 'bulk') {
+      if (!validId(ingredientId) || bulkIngredients.has(ingredientId) || typeof active !== 'boolean' || typeof customName !== 'boolean') {
+        throw new Error('Revisá el listado de café granel.');
+      }
+      bulkIngredients.add(ingredientId);
+      return {id, kind, ingredientId, name, active, customName};
+    }
+    if (kind !== 'package' || !ingredientIds.has(ingredientId)) throw new Error(`${name}: elegí un café o blend.`);
+    if (!nonnegative(weight) || weight === 0) throw new Error(`${name}: ingresá un peso mayor que cero.`);
+    return {id, kind, ingredientId, name, weight};
+  });
+  const products = syncBulkProducts(ingredients, catalog);
+  validateNames(products.map(({name}) => name), 'Productos');
+  return products;
 }
 
 export function validate(s) {
@@ -144,7 +238,9 @@ export function validate(s) {
     }
     return {...orderData, components: recipe, lotId};
   });
-  return {sourceDate, destinations, origins, products, lots};
+  const orderProducts = validateOrderProducts(Object.hasOwn(s, 'orderProducts')
+    ? s.orderProducts : initialOrderProducts(products, s.fractionatedProducts), products, productIds);
+  return {sourceDate, destinations, origins, products, lots, orderProducts};
 }
 
 export function productLots(planning) {
@@ -168,21 +264,37 @@ function ordersFromGrid(planning) {
 export function validateOrders(orders, planning) {
   if (!Array.isArray(orders) || orders.length > 100) throw new Error('La lista admite hasta 100 pedidos.');
   validateNames(orders.map(order => order?.name), 'Pedidos');
-  const productIds = new Set(planning.products.map(({id}) => id));
+  const ingredientIds = new Set(planning.products.map(({id}) => id));
+  const legacyProducts = new Map(syncBulkProducts(planning.products, []).map(product => [product.ingredientId, product]));
   return orders.map(({name, lines}) => {
     if (!Array.isArray(lines)) throw new Error(`${name}: revisá los renglones del pedido.`);
     let total = 0;
     const validLines = lines.map(line => {
       const {productId, quantity} = line ?? {};
-      if (!productIds.has(productId) || !nonnegative(quantity) || quantity === 0) {
+      const product = Object.hasOwn(line ?? {}, 'kind') || Object.hasOwn(line ?? {}, 'ingredientId')
+        ? line : legacyProducts.get(productId);
+      const {kind = product?.bulk ? 'bulk' : 'package', ingredientId, name: productName, weight = kind === 'bulk' ? 1 : undefined} = product ?? {};
+      if (!validId(productId) || !validName(productName) || !nonnegative(quantity) || quantity === 0 ||
+        (kind !== 'bulk' && !Number.isSafeInteger(quantity))) {
         throw new Error(`${name}: revisá los productos y sus cantidades.`);
       }
-      total += quantity;
-      return {productId, quantity};
+      if (kind === 'other') return {productId, kind, name: productName, quantity};
+      if (!['bulk', 'package'].includes(kind) || !ingredientIds.has(ingredientId) || !nonnegative(weight) || weight === 0 || (kind === 'bulk' && weight !== 1)) {
+        throw new Error(`${name}: revisá el café y el peso de ${productName}.`);
+      }
+      const saved = {productId, kind, ingredientId, name: productName, weight, quantity};
+      const kg = orderLineWeight(saved);
+      if (kg === 0) throw new Error(`${name}: revisá el peso de ${productName}.`);
+      total += kg;
+      return saved;
     });
     if (!Number.isFinite(total)) throw new Error(`${name}: la cantidad total supera el rango de cálculo.`);
     return {name, lines: validLines};
   });
+}
+
+export function orderLineWeight({kind, weight = 1, quantity}) {
+  return kind === 'other' ? 0 : weight * quantity;
 }
 
 function productQuantities(lines) {
@@ -210,7 +322,10 @@ export function replaceCurrentStock(planning, lines) {
 }
 
 export function rebuildOrderGrid(planning, orders) {
-  const columns = orders.map(({lines}) => productQuantities(lines));
+  const columns = orders.map(({lines}) => productQuantities(lines.filter(({kind}) => kind !== 'other').map(line => ({
+    productId: line.ingredientId ?? line.productId,
+    quantity: orderLineWeight(line),
+  }))));
   return {
     ...planning,
     destinations: orders.map(({name}) => name),
@@ -420,7 +535,7 @@ export function resetLots(lots, date) {
 }
 
 export function startProduction(previous, date) {
-  const planning = rebuildOrderGrid(previous, []);
+  const planning = rebuildOrderGrid(validate(previous), []);
   planning.products = planning.products.map(product => ({...product, stock: 0}));
   planning.lots = resetLots(planning.lots, date);
   const calculation = calculateRoast(planning);

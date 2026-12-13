@@ -1,5 +1,5 @@
 import initialData from './seed.json' with {type: 'json'};
-import {productionDate, restorePlanning, startProduction, validate} from './model.mjs';
+import {productionDate, restorePlanning, startProduction} from './model.mjs';
 
 const fields = 'id, fecha AS date, inicio AS openedAt, revision, planificacion AS snapshot';
 const latest = db => db.prepare(`SELECT ${fields} FROM jornadas ORDER BY id DESC LIMIT 1`).first();
@@ -23,7 +23,7 @@ async function currentSession(db, date) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const previous = await latest(db);
     if (previous?.date === date) return record(previous);
-    const base = previous ? JSON.parse(previous.snapshot) : validate(initialData);
+    const base = previous ? JSON.parse(previous.snapshot) : initialData;
     const row = await insertSession(db, date, startProduction(base, date), previous);
     if (row) return record(row);
   }

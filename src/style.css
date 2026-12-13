@@ -175,8 +175,10 @@ html { scroll-padding-top: 120px; }
 .order-line-labels { margin-bottom: 6px; font-size: .8125rem; font-weight: 600; }
 #order-lines { display: grid; gap: 8px; margin-bottom: 10px; }
 .order-picker { position: relative; min-width: 0; }
+.order-quantity { position: relative; }
 .order-line .remove { margin: 0; font-size: 1.25rem; }
-.order-line input[data-order-kg] { text-align: right; }
+.order-quantity input { padding-right: 28px; text-align: right; }
+.order-quantity span { position: absolute; top: 50%; right: 7px; transform: translateY(-50%); color: #536b7f; font-size: .75rem; pointer-events: none; }
 .order-options {
   position: absolute;
   inset: calc(100% + 3px) 0 auto;
@@ -336,7 +338,8 @@ html { scroll-padding-top: 120px; }
 .roast-lot p { margin: 10px 0 0; color: #536b7f; font-size: .875rem; overflow-wrap: anywhere; }
 #add-lot-error, #roast-lot-error { color: #a22d19; font-size: .875rem; }
 .config-toolbar .actions, .panel-head > button { flex-shrink: 0; }
-.config-name, .config-lot, .blend-share input, .blend-component select {
+.config-toolbar .actions:only-child { margin-left: auto; }
+.config-name, .config-lot, .config-select, .blend-share input, .blend-component select {
   min-width: 0;
   border: 1px solid #d9e2ea;
   border-radius: 5px;
@@ -345,7 +348,10 @@ html { scroll-padding-top: 120px; }
   color: var(--ink);
   font-size: .875rem;
 }
-.coffee-table .config-name, .lot-config-table .config-name { width: 100%; max-width: 360px; min-width: 150px; text-align: left; }
+.coffee-table .config-name, .lot-config-table .config-name, .order-product-table .config-name { width: 100%; max-width: 360px; min-width: 150px; text-align: left; }
+.bulk-product-table :is(th, td):nth-child(2) { text-align: left; }
+.bulk-product-table :is(th, td):last-child { width: 90px; text-align: center; }
+.bulk-product-table input[type="checkbox"] { width: 18px; min-width: 0; height: 18px; accent-color: var(--ink); cursor: pointer; }
 .config-lot { width: min(100%, 220px); min-width: 100px; }
 .blend-lot { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; font-size: .875rem; }
 .blend {
@@ -402,7 +408,7 @@ html { scroll-padding-top: 120px; }
   .order-row, .order-empty, #order-title, .order-dialog-body, .order-dialog-footer { padding-inline: 16px; }
   #add-destination { flex-shrink: 1; }
   .config-toolbar { flex-direction: column; gap: 10px; }
-  .coffee-table :is(th, td):first-child, .lot-config-table :is(th, td):first-child { position: static; min-width: 0; padding-left: 12px; }
+  :is(.coffee-table, .lot-config-table, .order-product-table) :is(th, td):first-child { position: static; min-width: 0; padding-left: 12px; }
   .roast-lot-fields { padding: 12px; }
   .blend { padding: 16px; }
   .blend-component { grid-template-columns: minmax(0, 1fr) 75px auto; gap: 6px; }

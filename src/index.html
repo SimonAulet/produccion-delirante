@@ -42,6 +42,11 @@
       <button data-tab="roast-labels">Impresión</button>
     </div>
     <button data-tab="config">Configuración</button>
+    <div class="section-subnav" role="group" aria-label="Configuración">
+      <button data-tab="config-coffees">Cafés</button>
+      <button data-tab="config-products">Productos</button>
+      <button data-tab="config-lots">Lotes</button>
+    </div>
     <button data-tab="history" hidden>Historial</button>
   </nav>
   <div class="workspace-content"><div id="notice" role="alert" hidden></div><section id="content" aria-live="off"></section></div>
@@ -90,8 +95,8 @@
         <input id="order-name" maxlength="100" required autocomplete="off">
       </div>
       <p id="stock-entry-hint" hidden>Al guardar, los kg ingresados reemplazan todo el stock actual. Los productos que dejes afuera quedan en cero.</p>
-      <p id="order-keys">Escribí para buscar. Usá Tab para elegir la sugerencia y pasar a los kg. Después, Tab abre otro renglón.</p>
-      <div class="order-line-labels" aria-hidden="true"><span>Café o blend</span><span>Kg</span></div>
+      <p id="order-keys">Escribí para buscar. Usá Tab para elegir la sugerencia y pasar a la cantidad. Después, Tab abre otro renglón.</p>
+      <div class="order-line-labels" aria-hidden="true"><span id="order-product-label">Producto</span><span id="order-quantity-label">Cantidad</span></div>
       <div id="order-lines"></div>
     </div>
     <div class="order-dialog-footer">

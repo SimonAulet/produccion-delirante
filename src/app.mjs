@@ -1,7 +1,8 @@
-import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, rebuildOrderGrid, addCurrentStock, replaceCurrentStock, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, orderLineWeight, rebuildOrderGrid, addCurrentStock, replaceCurrentStock, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, availableId, syncBulkProducts} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
+const orderKg = new Intl.NumberFormat('es-AR', {maximumSignificantDigits: 12});
 const signedKg = new Intl.NumberFormat('es-AR', {maximumFractionDigits: 2, signDisplay: 'exceptZero'});
 const preciseKg = new Intl.NumberFormat('es-AR', {useGrouping: false, maximumSignificantDigits: 21});
 const preciseDecimal = new Intl.NumberFormat('en-US', {useGrouping: false, maximumSignificantDigits: 21});
@@ -11,6 +12,7 @@ const historyTime = new Intl.DateTimeFormat('es-AR', {timeStyle: 'medium', timeZ
 const raw = n => n === 0 ? '' : Number(n.toPrecision(12)).toLocaleString('en-US', {useGrouping: false, maximumFractionDigits: 12});
 const decimalText = value => value.trim().replace(',', '.').replace(/\.$/, '');
 const esc = x => String(x).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const configTabs = ['config-coffees', 'config-products', 'config-lots'];
 let state, roastPlan, roastLabels, roastProduction, liveRoast, orders, totalsStale, roastPlanStale, draft, tab = 'pedidos', dirty = false;
 let totalsOpen = false;
 let roastCalculationOpen = false;
@@ -146,7 +148,11 @@ function nameInput(value, attrs, label) {
 }
 
 function orderWeight(order) {
-  return order.lines.reduce((sum, {quantity}) => sum + quantity, 0);
+  return order.lines.reduce((sum, line) => sum + orderLineWeight(line), 0);
+}
+
+function orderLineQuantity({quantity, kind}) {
+  return `${preciseKg.format(quantity)} ${kind === 'bulk' ? 'kg' : quantity === 1 ? 'unidad' : 'unidades'}`;
 }
 
 function refreshToday() {
@@ -169,7 +175,7 @@ function refreshSummary() {
   const orderedKg = orders.reduce((sum, order) => sum + orderWeight(order), 0);
   const stockKg = state.products.reduce((sum, {stock}) => sum + stock, 0);
   $('#summary-count').textContent = fmt(orders.length);
-  $('#summary-orders').textContent = fmt(orderedKg);
+  $('#summary-orders').textContent = orderKg.format(orderedKg);
   $('#summary-stock').textContent = fmt(stockKg);
   $('#summary-roast').textContent = fmt(Math.max(0, orderedKg - stockKg));
 }
@@ -185,7 +191,7 @@ function totalsWarning(inRoast = false) {
 function ordersView() {
   const rows = orders.map((order, index) => `
     <li><button type="button" class="order-row" data-view-order="${index}" aria-haspopup="dialog">
-      <span>${esc(order.name)}</span><strong>${fmt(orderWeight(order))} kg</strong>
+      <span>${esc(order.name)}</span><strong>${orderKg.format(orderWeight(order))} kg</strong>
     </button></li>
   `).join('');
   return `${totalsWarning()}<section class="panel order-overview" aria-labelledby="orders-heading">
@@ -242,7 +248,7 @@ function orderGrid() {
         </div>
       </div>
       <div class="table-wrap"><table id="orders-table">
-        <thead><tr><th>Producto</th><th>Stock actual</th><th>Stock necesario</th>${destinations}<th>Falta producir</th><th>Excedente</th></tr></thead>
+      <thead><tr><th>Café o blend</th><th>Stock actual</th><th>Stock necesario</th>${destinations}<th>Falta producir</th><th>Excedente</th></tr></thead>
         <tbody>${rows || `<tr><td colspan="${state.destinations.length + 5}">Agregá cafés o blends desde Configuración.</td></tr>`}</tbody>
       </table></div>
       <div class="hint">Stock necesario = cantidad que querés conservar después de cubrir los pedidos. Usá Tab o Enter para navegar y pegá bloques numéricos desde la planilla.</div>
@@ -277,7 +283,7 @@ function stockView() {
       </div>` : ''}
     </div>
     ${rows ? `<div class="table-wrap"><table>
-      <thead><tr><th>Producto</th><th>Kg</th></tr></thead>
+      <thead><tr><th>Café o blend</th><th>Kg</th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>` : '<p class="config-empty">Agregá cafés o blends desde Configuración.</p>'}
   </section>`;
@@ -566,6 +572,73 @@ function configLots() {
   </section>`;
 }
 
+function configBulkProducts(ingredients) {
+  const byId = new Map(draft.orderProducts.filter(({kind}) => kind === 'bulk').map(product => [product.ingredientId, product]));
+  const rows = ingredients.map(({id: ingredientId, name: ingredientName}) => {
+    const {id, name, active} = byId.get(ingredientId);
+    return `<tr>
+      <td>${esc(ingredientName || 'Sin nombre')}</td>
+      <td>${nameInput(name, `data-order-product-id="${id}" data-field="name"`, `Nombre del granel de ${ingredientName || 'café sin nombre'}`)}</td>
+      <td><input type="checkbox" data-order-product-id="${id}" data-field="active" aria-label="Granel activo de ${esc(ingredientName || 'café sin nombre')}"${active ? ' checked' : ''}></td>
+    </tr>`;
+  }).join('');
+  return `<section class="panel" aria-labelledby="bulk-products-title">
+    <div class="panel-head"><h2 id="bulk-products-title">Café granel</h2></div>
+    ${rows ? `<div class="table-wrap"><table class="order-product-table bulk-product-table">
+      <thead><tr><th scope="col">Café</th><th scope="col">Nombre</th><th scope="col">Activo</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>` : '<p class="config-empty">Agregá un café o blend para ofrecerlo a granel.</p>'}
+  </section>`;
+}
+
+function configFractionatedProducts(ingredients) {
+  const rows = draft.orderProducts.filter(({kind}) => kind === 'package').map(({id, name, ingredientId, weight}) => {
+    const label = name || 'producto nuevo';
+    const field = key => `data-order-product-id="${id}" data-field="${key}"`;
+    return `<tr>
+      <td>${nameInput(name, field('name'), `Nombre de ${label}`)}</td>
+      <td><select class="config-select" ${field('ingredientId')} aria-label="Café o blend de ${esc(label)}">
+        <option value="">Elegí un café o blend</option>
+        ${ingredients.map(ingredient => `<option value="${ingredient.id}"${ingredient.id === ingredientId ? ' selected' : ''}>${esc(ingredient.name || 'Sin nombre')}</option>`).join('')}
+      </select></td>
+      <td>${input(weight, field('weight'), `Peso en kg de ${label}`)}</td>
+      <td><button type="button" data-remove-order-product="${id}" aria-label="Quitar ${esc(label)}">Quitar</button></td>
+    </tr>`;
+  }).join('');
+  return `<section class="panel" aria-labelledby="fractionated-products-title">
+    <div class="panel-head">
+      <h2 id="fractionated-products-title">Café fraccionado</h2>
+      <button id="add-fractionated" type="button"${ingredients.length ? '' : ' disabled'}>+ Agregar producto</button>
+    </div>
+    ${rows ? `<div class="table-wrap"><table class="order-product-table fractionated-table">
+      <thead><tr><th scope="col">Nombre</th><th scope="col">Café o blend</th><th scope="col">Peso · kg</th><th scope="col"><span class="sr-only">Acciones</span></th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>` : `<p class="config-empty">${ingredients.length ? 'Todavía no hay cafés fraccionados.' : 'Agregá un café o blend para poder crear productos.'}</p>`}
+  </section>`;
+}
+
+function configNonCoffeeProducts() {
+  const rows = draft.orderProducts.filter(({kind}) => kind === 'other').map(({id, name}) => `<tr>
+    <td>${nameInput(name, `data-order-product-id="${id}" data-field="name"`, `Nombre de ${name || 'producto nuevo'}`)}</td>
+    <td><button type="button" data-remove-order-product="${id}" aria-label="Quitar ${esc(name || 'producto nuevo')}">Quitar</button></td>
+  </tr>`).join('');
+  return `<section class="panel" aria-labelledby="non-coffee-products-title">
+    <div class="panel-head">
+      <h2 id="non-coffee-products-title">No-café</h2>
+      <button id="add-non-coffee" type="button">+ Agregar producto</button>
+    </div>
+    ${rows ? `<div class="table-wrap"><table class="order-product-table non-coffee-table">
+      <thead><tr><th scope="col">Nombre</th><th scope="col"><span class="sr-only">Acciones</span></th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>` : '<p class="config-empty">Todavía no hay productos sin café.</p>'}
+  </section>`;
+}
+
+function configProductsView() {
+  const ingredients = gridProducts(draft.products);
+  return configBulkProducts(ingredients) + configFractionatedProducts(ingredients) + configNonCoffeeProducts();
+}
+
 function historyView() {
   const options = historyEntries?.map(({id, date, openedAt}) => {
     const label = `${planningDate.format(new Date(`${date}T12:00:00Z`))} · ${historyTime.format(new Date(openedAt))}`;
@@ -587,16 +660,15 @@ function historyView() {
 
 function historyDetails({snapshot}) {
   const {planning, orders: archivedOrders, roastPlan: archivedPlan} = restorePlanning(snapshot);
-  const products = new Map(planning.products.map(product => [product.id, product]));
   const coffees = new Map(planning.origins.map(coffee => [coffee.id, coffee.name]));
   const orderEntries = archivedOrders.map(order => `<details>
-    <summary>${esc(order.name)} · ${fmt(orderWeight(order))} kg</summary>
-    <ul>${order.lines.map(({productId, quantity}) => `<li>${esc(products.get(productId).name)} · ${fmt(quantity)} kg</li>`).join('')}</ul>
+    <summary>${esc(order.name)} · ${orderKg.format(orderWeight(order))} kg</summary>
+    <ul>${order.lines.map(line => `<li>${esc(line.name)} · ${orderLineQuantity(line)}</li>`).join('')}</ul>
   </details>`).join('');
   return `<h3>Pedidos</h3>${orderEntries || '<p>Sin pedidos.</p>'}
-    <h3>Stock por producto</h3>
+    <h3>Stock por café o blend</h3>
     <div class="table-wrap"><table>
-      <thead><tr><th>Producto</th><th>Stock actual · kg</th><th>Stock necesario · kg</th></tr></thead>
+      <thead><tr><th>Café o blend</th><th>Stock actual · kg</th><th>Stock necesario · kg</th></tr></thead>
       <tbody>${gridProducts(planning.products).map(({name, stock, target}) => `<tr><td>${esc(name)}</td><td>${fmt(stock)}</td><td>${fmt(target)}</td></tr>`).join('')}</tbody>
     </table></div>
     <h3>Lotes</h3>
@@ -637,13 +709,9 @@ async function selectHistory(id) {
   }
 }
 
-function configView() {
+function configCoffeeView() {
   const blends = draft.products.map((product, index) => product.components ? configBlend(product, index) : '').join('');
-  return `<div class="config-toolbar">
-    <p>Los cambios actualizan el cálculo de tueste. Revisá las bachas de los cafés afectados.</p>
-    <div class="actions"><button id="discard-config">Descartar</button><button id="save-config" class="primary">Guardar cambios</button></div>
-  </div>
-  <div class="panel">
+  return `<div class="panel">
     <div class="panel-head">
       <div><h2>Cafés</h2><p>La carga por bacha se mide en kg de café verde.</p></div>
       <button id="add-coffee">+ Agregar café</button>
@@ -659,8 +727,16 @@ function configView() {
       <button id="add-blend">+ Agregar blend</button>
     </div>
     ${blends || '<p class="config-empty">Todavía no hay blends.</p>'}
+  </div>`;
+}
+
+function configView() {
+  const coffees = tab === 'config-coffees';
+  return `<div class="config-toolbar">
+    ${coffees ? '<p>Los cambios actualizan el cálculo de tueste. Revisá las bachas de los cafés afectados.</p>' : ''}
+    <div class="actions"><button id="discard-config">Descartar</button><button id="save-config" class="primary">Guardar cambios</button></div>
   </div>
-  ${configLots()}`;
+  ${coffees ? configCoffeeView() : tab === 'config-products' ? configProductsView() : configLots()}`;
 }
 
 function render() {
@@ -681,7 +757,7 @@ function render() {
   } else if (tab === 'history') {
     $('#content').innerHTML = historyView();
   } else {
-    $('#content').innerHTML = tab === 'pedidos' ? ordersView() : tab === 'config' ? configView() : stockView();
+    $('#content').innerHTML = tab === 'pedidos' ? ordersView() : configTabs.includes(tab) ? configView() : stockView();
   }
   refreshSummary();
   refreshNavigation();
@@ -695,7 +771,7 @@ function refreshNavigation() {
     const active = b.dataset.tab === tab;
     const stale = (b.dataset.tab === 'pedidos' && totalsStale) ||
       (b.dataset.tab === 'tueste' && (totalsStale || planNeedsReview));
-    b.classList.toggle('active', active);
+    b.classList.toggle('active', active || (b.dataset.tab === 'config' && configTabs.includes(tab)));
     b.setAttribute('aria-current', active ? 'page' : 'false');
     b.dataset.stale = String(stale);
     if (stale) b.setAttribute('aria-label', `${b.textContent.trim()}, desactualizado`);
@@ -724,13 +800,17 @@ function hasInvalid() {
 }
 
 function go(next) {
+  if (next === 'config') next = 'config-coffees';
   if (!state || changingSession || next === tab) return;
   if (hasInvalid()) return notice('Corregí el valor marcado antes de continuar.');
-  if (dirty && !confirm('Hay cambios sin guardar. ¿Descartarlos?')) return;
-  dirty = false;
+  if (!(configTabs.includes(tab) && configTabs.includes(next))) {
+    if (dirty && !confirm('Hay cambios sin guardar. ¿Descartarlos?')) return;
+    dirty = false;
+    if (configTabs.includes(next)) draft = structuredClone(state);
+  }
   tab = next;
+  if (tab === 'config-products') draft.orderProducts = syncBulkProducts(draft.products, draft.orderProducts);
   notice();
-  if (tab === 'config') draft = structuredClone(state);
   if (tab === 'history') void loadHistory();
   else render();
 }
@@ -743,7 +823,7 @@ $('.brand').addEventListener('click', e => {
 
 function editConfig(el) {
   dirty = true;
-  const {coffee, field, blendName, blend, component, lotName} = el.dataset;
+  const {coffee, field, blendName, blend, component, lotName, orderProductId} = el.dataset;
   if (coffee !== undefined) {
     const origin = draft.origins[Number(coffee)];
     if (field === 'name') {
@@ -758,6 +838,16 @@ function editConfig(el) {
     }
   } else if (blendName !== undefined) {
     draft.products[Number(blendName)].name = el.value.trim();
+  } else if (orderProductId !== undefined) {
+    const product = draft.orderProducts.find(({id}) => id === Number(orderProductId));
+    if (field === 'name') {
+      product.name = el.value.trim();
+      if (product.kind === 'bulk') product.customName = Boolean(product.name);
+    } else if (field === 'active') {
+      product.active = el.checked;
+    } else {
+      product.weight = numeric(el.value);
+    }
   } else if (lotName !== undefined) {
     const lot = draft.lots.find(({id}) => id === Number(lotName));
     lot.name = el.value.trim();
@@ -865,6 +955,13 @@ $('#content').addEventListener('change', e => {
     void selectHistory(Number(el.value));
     return;
   }
+  if (el.matches('select[data-order-product-id]')) {
+    const product = draft.orderProducts.find(({id}) => id === Number(el.dataset.orderProductId));
+    product.ingredientId = Number(el.value);
+    dirty = true;
+    if (!hasInvalid()) notice();
+    return;
+  }
   if (el.matches('.config-lot')) {
     const {coffeeLot, blendLot} = el.dataset;
     const product = coffeeLot === undefined ? draft.products[Number(blendLot)] : draft.origins[Number(coffeeLot)];
@@ -940,26 +1037,24 @@ $('#content').addEventListener('keydown', e => {
   }
 });
 
-function availableId(items) {
-  const ids = new Set(items.map(({id}) => id));
-  let id = 1;
-  while (ids.has(id)) id++;
-  return id;
-}
-
 function addProduct(fields) {
-  draft.products.push({id: availableId(draft.products), name: '', stock: 0, target: 0,
+  draft.products.push({id: availableId([...state.products, ...draft.products]), name: '', stock: 0, target: 0,
     orders: state.destinations.map(() => 0), ...fields});
 }
 
 function confirmProductRemoval(product) {
   if (!product) return true;
-  const order = orders.find(({lines}) => lines.some(({productId}) => productId === product.id));
+  const fractionated = draft.orderProducts.find(({ingredientId, kind}) => ingredientId === product.id && kind === 'package');
+  if (fractionated) {
+    notice(`Reasigná o quitá «${fractionated.name || 'el producto nuevo'}» desde Productos antes de eliminar ${product.name}.`);
+    return false;
+  }
+  const order = orders.find(({lines}) => lines.some(({ingredientId}) => ingredientId === product.id));
   if (order) {
     notice(`Quitá ${product.name} del pedido «${order.name}» antes de eliminarlo.`);
     return false;
   }
-  if (![product.stock, product.target, ...product.orders].some(value => value > 0)) return true;
+  if (![product.stock, product.target, ...product.orders].some(value => value !== 0)) return true;
   return confirm(`Al guardar, se quitará ${product.name} de la grilla junto con sus cantidades y su stock. ¿Continuar?`);
 }
 
@@ -994,7 +1089,7 @@ addLotForm.onsubmit = e => {
 };
 
 function editCatalog(button) {
-  const {removeCoffee, removeBlend, addComponent, removeComponent, blend, removeLot} = button.dataset;
+  const {removeCoffee, removeBlend, addComponent, removeComponent, blend, removeLot, removeOrderProduct} = button.dataset;
   const generalLotId = draft.lots[0].id;
   let focus;
   if (button.id === 'add-coffee') {
@@ -1028,6 +1123,17 @@ function editCatalog(button) {
     focus = `[data-select-coffee][data-blend="${addComponent}"][data-component="${row}"]`;
   } else if (removeComponent !== undefined) {
     draft.products[Number(blend)].components.splice(Number(removeComponent), 1);
+  } else if (button.id === 'add-fractionated' || button.id === 'add-non-coffee') {
+    const id = availableId([...state.orderProducts, ...draft.orderProducts]);
+    const product = {id, name: ''};
+    if (button.id === 'add-fractionated') draft.orderProducts.push({...product, kind: 'package', ingredientId: 0, weight: 0});
+    else draft.orderProducts.push({...product, kind: 'other'});
+    focus = `[data-order-product-id="${id}"][data-field="name"]`;
+  } else if (removeOrderProduct !== undefined) {
+    const id = Number(removeOrderProduct);
+    const product = draft.orderProducts.find(product => product.id === id);
+    draft.orderProducts = draft.orderProducts.filter(product => product.id !== id);
+    focus = product.kind === 'package' ? '#add-fractionated' : '#add-non-coffee';
   } else if (button.id === 'add-lot') {
     return openAddLot();
   } else if (removeLot !== undefined) {
@@ -1049,6 +1155,7 @@ function editCatalog(button) {
 function saveConfig() {
   const next = validate(draft);
   calculate(next);
+  validateOrders(orders, next);
   const coffeeIds = new Set(next.origins.map(({id}) => id));
   roastPlan = roastPlan.filter(({coffeeId}) => coffeeIds.has(coffeeId));
   state = next;
@@ -1083,7 +1190,7 @@ $('#content').addEventListener('click', async e => {
     return notice('Corregí el valor marcado antes de continuar.');
   }
   try {
-    if (tab === 'config') {
+    if (configTabs.includes(tab)) {
       if (b.id === 'save-config') saveConfig();
       else editCatalog(b);
     } else if (b.id === 'load-roast-lot') {
@@ -1201,20 +1308,17 @@ const orderDialog = $('#order-dialog');
 const orderDetail = $('#order-detail-dialog');
 const orderLines = $('#order-lines');
 const orderError = $('#order-error');
+const savedOrderProducts = new WeakMap();
 let orderLineId = 0;
 let selectedOrder = null;
 let loadingStock = false;
-
-function productName(productId) {
-  return state.products.find(({id}) => id === productId).name;
-}
 
 function showOrderDetail(index) {
   selectedOrder = index;
   const {name, lines} = orders[index];
   $('#order-detail-title').textContent = name;
-  $('#order-detail-lines').innerHTML = lines.map(({productId, quantity}) =>
-    `<div><dt>${esc(productName(productId))}</dt><dd>${preciseKg.format(quantity)} kg</dd></div>`
+  $('#order-detail-lines').innerHTML = lines.map(line =>
+    `<div><dt>${esc(line.name)}</dt><dd>${orderLineQuantity(line)}</dd></div>`
   ).join('');
   $('#order-detail-empty').hidden = lines.length > 0;
   $(`[data-view-order="${index}"]`).focus({preventScroll: true});
@@ -1236,25 +1340,38 @@ $('#delete-order').onclick = () => {
   (nextRow ?? $('#load-order')).focus();
 };
 
-function addOrderLine(name = '', quantity = null) {
+function addOrderLine(line) {
   const id = ++orderLineId;
+  const {name = '', quantity = null} = line ?? {};
+  const label = loadingStock ? 'Café o blend' : 'Producto';
   orderLines.insertAdjacentHTML('beforeend', `
     <div class="order-line">
       <div class="order-picker">
-        <input data-order-product autocomplete="off" aria-label="Café o blend" value="${esc(name)}"
+        <input data-order-product autocomplete="off" aria-label="${label}" value="${esc(name)}"
           role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="order-options-${id}" aria-describedby="order-keys">
-        <ul class="order-options" id="order-options-${id}" role="listbox" aria-label="Cafés y blends" hidden></ul>
+        <ul class="order-options" id="order-options-${id}" role="listbox" aria-label="${loadingStock ? 'Cafés y blends' : 'Productos'}" hidden></ul>
       </div>
-      <input data-order-kg inputmode="decimal" autocomplete="off" aria-label="Cantidad en kg" value="${quantity === null ? '' : preciseDecimal.format(quantity)}">
+      <div class="order-quantity">
+        <input data-order-quantity autocomplete="off" value="${quantity === null ? '' : preciseDecimal.format(quantity)}">
+        <span data-order-unit aria-hidden="true"></span>
+      </div>
       <button type="button" class="remove" data-remove-order-line aria-label="Quitar renglón" title="Quitar renglón">×</button>
     </div>`);
-  return orderLines.lastElementChild.querySelector('[data-order-product]');
+  const search = orderLines.lastElementChild.querySelector('[data-order-product]');
+  if (line) savedOrderProducts.set(search, {...line, id: line.productId});
+  setOrderUnit(search, line);
+  return search;
+}
+
+function availableOrderProducts() {
+  return state.orderProducts.filter(({kind, active}) => kind !== 'bulk' || active);
 }
 
 function openOrderDialog({index = null, stock = false} = {}) {
   const order = index === null ? null : orders[index];
-  if (!order && !state.products.length) {
-    return notice(`Agregá cafés o blends en Configuración para ${stock ? 'actualizar el stock' : 'cargar un pedido'}.`);
+  if (stock && !state.products.length) return notice('Agregá cafés o blends en Configuración para actualizar el stock.');
+  if (!stock && !order && !availableOrderProducts().length) {
+    return notice('Agregá o activá un producto en Configuración → Productos para cargar un pedido.');
   }
   selectedOrder = index;
   loadingStock = stock;
@@ -1264,27 +1381,43 @@ function openOrderDialog({index = null, stock = false} = {}) {
   name.required = !stock;
   $('#order-name-field').hidden = stock;
   $('#stock-entry-hint').hidden = !stock;
+  $('#order-product-label').textContent = stock ? 'Café o blend' : 'Producto';
+  $('#order-quantity-label').textContent = stock ? 'Kg' : 'Cantidad';
   $('#order-title').textContent = stock ? 'Actualizar stock' : order ? 'Editar pedido' : 'Cargar pedido';
   $('#submit-order').textContent = stock ? 'Guardar' : order ? 'Guardar pedido' : 'Agregar pedido';
   orderLines.replaceChildren();
   orderError.textContent = '';
   orderLineId = 0;
-  for (const {productId, quantity} of order?.lines ?? []) addOrderLine(productName(productId), quantity);
+  for (const line of order?.lines ?? []) addOrderLine(line);
   if (!orderLines.children.length) addOrderLine();
   orderDialog.showModal();
   (stock ? orderLines.querySelector('[data-order-product]') : name).focus();
 }
 
-function orderMatches(text) {
-  const normalize = name => name.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
-  const query = text.trim().toLowerCase();
+function orderMatches(search) {
+  const key = name => name.trim().toLowerCase();
+  const normalize = name => key(name).normalize('NFD').replace(/\p{M}/gu, '');
+  const query = key(search.value);
   const words = normalize(query).split(/\s+/);
-  const matches = state.products.flatMap(({name}, index) => {
+  const savedProduct = savedOrderProducts.get(search);
+  const catalog = loadingStock ? state.products : availableOrderProducts();
+  // Keep the original option on a saved line even if its catalog entry changed or was removed.
+  const choices = savedProduct ? [savedProduct, ...catalog.filter(({name}) => key(name) !== key(savedProduct.name))] : catalog;
+  const matches = choices.filter(({name}) => {
     const searchable = normalize(name);
-    return words.every(word => searchable.includes(word)) ? [{name, index}] : [];
+    return words.every(word => searchable.includes(word));
   });
-  const exact = matches.find(({name}) => name.trim().toLowerCase() === query);
+  const exact = matches.find(({name}) => key(name) === query);
   return {matches, preferred: exact ?? (query && matches.length === 1 ? matches[0] : undefined)};
+}
+
+function setOrderUnit(search, product) {
+  const row = search.closest('.order-line');
+  const field = row.querySelector('[data-order-quantity]');
+  const unit = loadingStock || product?.kind === 'bulk' ? 'kg' : product ? 'u.' : '';
+  row.querySelector('[data-order-unit]').textContent = unit;
+  field.inputMode = unit === 'u.' ? 'numeric' : 'decimal';
+  field.setAttribute('aria-label', unit === 'u.' ? 'Cantidad de unidades' : unit ? 'Cantidad en kg' : 'Cantidad');
 }
 
 function orderOptions(search) {
@@ -1311,9 +1444,9 @@ function setActiveOrderOption(search, option) {
 }
 
 function showOrderOptions(search) {
-  const {matches, preferred} = orderMatches(search.value);
+  const {matches, preferred} = orderMatches(search);
   const list = orderOptions(search);
-  list.innerHTML = matches.map(({index, name}) =>
+  list.innerHTML = matches.map(({name}, index) =>
     `<li id="${list.id}-${index}" role="option" aria-selected="false" data-order-option="${index}">${esc(name)}</li>`
   ).join('') || '<li role="option" aria-disabled="true">Sin coincidencias</li>';
   list.hidden = false;
@@ -1326,8 +1459,9 @@ function showOrderOptions(search) {
   list.style.setProperty('--available-space', `${Math.max(0, (opensAbove ? above : below) - 5)}px`);
   list.scrollTop = 0;
   search.setAttribute('aria-expanded', 'true');
-  const option = preferred ? document.getElementById(`${list.id}-${preferred.index}`) : null;
+  const option = preferred ? document.getElementById(`${list.id}-${matches.indexOf(preferred)}`) : null;
   setActiveOrderOption(search, option);
+  setOrderUnit(search, preferred);
 }
 
 function closeOrderOptions(search) {
@@ -1337,11 +1471,15 @@ function closeOrderOptions(search) {
 }
 
 function selectOrderOption(search, option) {
-  search.value = state.products[Number(option.dataset.orderOption)].name;
+  const product = orderMatches(search).matches[Number(option.dataset.orderOption)];
+  search.value = product.name;
   search.removeAttribute('aria-invalid');
   orderError.textContent = '';
   closeOrderOptions(search);
-  search.closest('.order-line').querySelector('[data-order-kg]').focus();
+  setOrderUnit(search, product);
+  const quantity = search.closest('.order-line').querySelector('[data-order-quantity]');
+  checkOrderQuantity(quantity);
+  quantity.focus();
 }
 
 function orderLineError(field, message) {
@@ -1352,25 +1490,38 @@ function orderLineError(field, message) {
 
 function readOrderLine(row) {
   const search = row.querySelector('[data-order-product]');
-  const kg = row.querySelector('[data-order-kg]');
-  if (!search.value.trim() && !kg.value.trim()) return null;
-  const {preferred} = orderMatches(search.value);
-  if (!preferred) orderLineError(search, 'Elegí un café o blend de la lista.');
+  const field = row.querySelector('[data-order-quantity]');
+  if (!search.value.trim() && !field.value.trim()) return null;
+  const {preferred} = orderMatches(search);
+  if (!preferred) orderLineError(search, loadingStock ? 'Elegí un café o blend de la lista.' : 'Elegí un producto de la lista.');
   let quantity;
   try {
-    quantity = numeric(kg.value, loadingStock);
+    quantity = parseOrderQuantity(field, preferred);
   } catch (err) {
-    orderLineError(kg, err.message);
+    orderLineError(field, err.message);
   }
-  if (!kg.value.trim() || (!loadingStock && quantity === 0)) {
-    orderLineError(kg, loadingStock ? 'Ingresá una cantidad en kg.' : 'Ingresá una cantidad en kg mayor que cero.');
+  if (!field.value.trim() || (!loadingStock && quantity === 0)) {
+    orderLineError(field, loadingStock ? 'Ingresá una cantidad en kg.' : 'Ingresá una cantidad mayor que cero.');
   }
-  return {productId: state.products[preferred.index].id, quantity};
+  const {id: productId, kind, ingredientId, name, weight = 1} = preferred;
+  if (loadingStock) return {productId, quantity};
+  if (kind === 'other') return {productId, kind, name, quantity};
+  return {productId, kind, ingredientId, name, weight, quantity};
+}
+
+function parseOrderQuantity(field, product) {
+  const quantity = numeric(field.value, loadingStock);
+  if (!loadingStock && product && product.kind !== 'bulk' && !Number.isSafeInteger(quantity)) {
+    throw new Error('Ingresá una cantidad entera de unidades.');
+  }
+  return quantity;
 }
 
 function checkOrderQuantity(field) {
+  const search = field.closest('.order-line').querySelector('[data-order-product]');
   try {
-    numeric(field.value, loadingStock);
+    parseOrderQuantity(field, orderMatches(search).preferred);
+    field.removeAttribute('aria-invalid');
   } catch (err) {
     field.setAttribute('aria-invalid', 'true');
     orderError.textContent = err.message;
@@ -1383,7 +1534,7 @@ orderLines.addEventListener('focusin', e => {
 
 orderLines.addEventListener('focusout', e => {
   if (e.target.matches('[data-order-product]')) closeOrderOptions(e.target);
-  else if (e.target.matches('[data-order-kg]')) checkOrderQuantity(e.target);
+  else if (e.target.matches('[data-order-quantity]')) checkOrderQuantity(e.target);
 });
 
 orderLines.addEventListener('input', e => {
@@ -1392,7 +1543,7 @@ orderLines.addEventListener('input', e => {
   orderError.textContent = '';
   if (field.matches('[data-order-product]')) {
     showOrderOptions(field);
-  } else if (field.matches('[data-order-kg]') && (!loadingStock || field.value.trim() !== '-')) {
+  } else if (field.matches('[data-order-quantity]') && (!loadingStock || field.value.trim() !== '-')) {
     checkOrderQuantity(field);
   }
 });
@@ -1448,9 +1599,9 @@ function handleOrderSearchKey(e) {
 orderLines.addEventListener('keydown', e => {
   if (e.isComposing) return;
   if (e.target.matches('[data-order-product]')) return handleOrderSearchKey(e);
-  if (!e.target.matches('[data-order-kg]') || (e.key !== 'Enter' && (e.key !== 'Tab' || e.shiftKey))) return;
+  if (!e.target.matches('[data-order-quantity]') || (e.key !== 'Enter' && (e.key !== 'Tab' || e.shiftKey))) return;
   if (e.key === 'Enter') e.preventDefault();
-  const row = e.target.parentElement;
+  const row = e.target.closest('.order-line');
   if (row.nextElementSibling && e.key === 'Tab') return;
   if (!e.target.value.trim() || !row.querySelector('[data-order-product]').value.trim()) return;
   e.preventDefault();
@@ -1483,7 +1634,7 @@ $('#order-form').onsubmit = e => {
       return;
     }
     const isNew = selectedOrder === null;
-    if (isNew && !lines.length) throw new Error('Agregá al menos un café o blend con su cantidad.');
+    if (isNew && !lines.length) throw new Error('Agregá al menos un producto con su cantidad.');
     const next = orders.slice();
     const index = selectedOrder ?? next.length;
     next[index] = {name: $('#order-name').value.trim(), lines};

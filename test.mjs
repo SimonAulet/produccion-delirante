@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,rebuildOrderGrid,addCurrentStock,replaceCurrentStock,productLots,productionDate,startProduction} from './src/model.mjs';
+import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,orderLineWeight,rebuildOrderGrid,addCurrentStock,replaceCurrentStock,productLots,productionDate,startProduction} from './src/model.mjs';
 const originalSeed = JSON.parse(fs.readFileSync(new URL('./src/seed.json', import.meta.url)));
 const seed = validate(originalSeed);
 const c = calculate(seed);
@@ -77,12 +77,13 @@ close(calculate(changed).origins[9].roasted, 74.1);
 close(calculate(changed).origins[10].green, 10);
 changed.origins = changed.origins.filter(({id}) => id !== 1);
 changed.products = changed.products.filter(({coffeeId}) => coffeeId !== 1);
+changed.orderProducts = changed.orderProducts.filter(({ingredientId, kind}) => kind !== 'package' || ingredientId !== 2);
 assert.throws(() => validate(changed), /cafés distintos/);
 changed.products[0].components = [{coffeeId: 11, share: 1}];
 const legacyRoast = calculateRoast(seed);
 const stale = {...legacyRoast, stale: true, coffees: legacyRoast.coffees.map(({id, ...coffee}) => coffee)};
 const restored = restorePlanning(JSON.parse(JSON.stringify({...changed, roast: stale})));
-assert.deepEqual(restored.planning, changed);
+assert.deepEqual(restored.planning, validate(changed));
 assert.deepEqual(restored.roastPlan, suggestRoastPlan(
   restored.planning.origins.map(({id}) => legacyRoast.coffees.find(coffee => coffee.id === id)).filter(Boolean),
 ));
@@ -93,6 +94,72 @@ assert.ok(!updated.coffees.some(coffee => coffee.name === 'Brasil Bob-O-Link'));
 const {orders: migratedOrders, totalsStale: migratedStale} = restorePlanning(seed);
 assert.equal(migratedStale, false);
 assert.deepEqual(rebuildOrderGrid(seed, migratedOrders), seed);
+const bulkProducts = seed.orderProducts.filter(({kind}) => kind === 'bulk');
+const boliviaBulk = bulkProducts.find(({ingredientId}) => ingredientId === 6);
+assert.equal(bulkProducts.length, seed.products.length);
+assert.equal(boliviaBulk.name, 'Bolivia Granel');
+assert.equal(boliviaBulk.active, true);
+assert.deepEqual(seed.orderProducts.filter(({kind}) => kind === 'other').map(({name}) => name), ['Azucar', 'Vasos']);
+for (const {id} of seed.products) {
+  assert.deepEqual(seed.orderProducts.filter(({kind, ingredientId}) => kind === 'package' && ingredientId === id).map(({weight}) => weight),
+    [3, 4].includes(id) ? [] : [.25, 1, 3]);
+}
+assert.deepEqual(restorePlanning({...originalSeed, orders: [{name: 'Anterior', lines: [{productId: 6, quantity: 2.5}]}]}).orders, [
+  {name: 'Anterior', lines: [{productId: 6, ingredientId: 6, name: 'Bolivia Granel', weight: 1, kind: 'bulk', quantity: 2.5}]},
+]);
+
+const {planning: migratedCatalog, orders: migratedPackages} = restorePlanning({...originalSeed, fractionatedProducts: [
+  {id: 6, ingredientId: 6, name: 'Bolivia venta granel', weight: 1, bulk: true},
+  {id: 100, ingredientId: 6, name: 'Cuarto de Bolivia', weight: .25, bulk: false},
+], orders: [{name: 'Fraccionado anterior', lines: [
+  {productId: 100, ingredientId: 6, name: 'Bolivia viejo 250g', weight: .25, bulk: false, quantity: 3},
+]}]});
+assert.equal(migratedCatalog.orderProducts.find(({id}) => id === 6).name, 'Bolivia venta granel');
+assert.equal(migratedCatalog.orderProducts.filter(({kind, ingredientId}) => kind === 'package' && ingredientId === 6).length, 3);
+assert.deepEqual(migratedPackages[0].lines[0], {
+  productId: 100, kind: 'package', ingredientId: 6, name: 'Bolivia viejo 250g', weight: .25, quantity: 3,
+});
+
+const productsInOrder = [boliviaBulk,
+  seed.orderProducts.find(({name}) => name === 'Bolivia 250g'),
+  seed.orderProducts.find(({name}) => name === 'Blend Delirante 1 kg'),
+  seed.orderProducts.find(({name}) => name === 'Vasos'),
+];
+const packagedLines = productsInOrder.map(({id, ...product}, index) => ({
+  ...product, productId: id, quantity: [1.5, 3, 2, 4][index],
+}));
+const [mixedOrder] = validateOrders([{name: 'Granel y bolsas', lines: packagedLines}], seed);
+assert.equal(mixedOrder.lines.reduce((total, line) => total + orderLineWeight(line), 0), 4.25);
+assert.deepEqual(mixedOrder.lines[3], {productId: productsInOrder[3].id, kind: 'other', name: 'Vasos', quantity: 4});
+const mixedGrid = rebuildOrderGrid(seed, [mixedOrder]);
+assert.deepEqual(mixedGrid.products.find(({id}) => id === 6).orders, [2.25]);
+assert.deepEqual(mixedGrid.products.find(({id}) => id === 1).orders, [2]);
+assert.deepEqual(mixedGrid.products.find(({id}) => id === productsInOrder[3].id)?.orders ?? [0], [0]);
+for (const index of [2, 3]) {
+  assert.throws(() => validateOrders([{...mixedOrder, lines: [{...packagedLines[index], quantity: 1.5}]}], seed), /cantidades/);
+}
+assert.throws(() => validate({...seed, orderProducts: [{...productsInOrder[1], ingredientId: 999}]}), /elegí un café o blend/);
+assert.throws(() => validate({...seed, orderProducts: [{...productsInOrder[1], weight: 0}]}), /peso mayor que cero/);
+const newCatalog = [{...productsInOrder[1], weight: .5, name: 'Bolivia 500g', ingredientId: 2}];
+const savedMixed = restorePlanning(JSON.parse(JSON.stringify({...mixedGrid, orderProducts: newCatalog, orders: [mixedOrder]})));
+assert.deepEqual(savedMixed.orders, [mixedOrder]);
+assert.deepEqual(rebuildOrderGrid(savedMixed.planning, savedMixed.orders).products, mixedGrid.products);
+assert.deepEqual(startProduction(savedMixed.planning, '2026-12-12').orderProducts, savedMixed.planning.orderProducts);
+const noPackages = validate({...seed, orderProducts: []});
+assert.equal(noPackages.orderProducts.length, seed.products.length);
+assert.ok(noPackages.orderProducts.every(({kind}) => kind === 'bulk'));
+
+const editedBulk = {...boliviaBulk, name: 'Bolivia de la casa', active: false, customName: true};
+const updatedIngredients = validate({...seed,
+  products: seed.products.map(product => product.id === 6 ? {...product, name: 'Bolivia nuevo'} : product),
+  origins: seed.origins.map(origin => origin.id === 5 ? {...origin, name: 'Bolivia nuevo'} : origin),
+  orderProducts: seed.orderProducts.map(product => product.id === editedBulk.id ? editedBulk : product),
+});
+assert.deepEqual(updatedIngredients.orderProducts.find(({id}) => id === editedBulk.id), editedBulk);
+const resetBulkName = validate({...updatedIngredients, orderProducts: updatedIngredients.orderProducts.map(product =>
+  product.id === editedBulk.id ? {...product, customName: false} : product)});
+assert.equal(resetBulkName.orderProducts.find(({id}) => id === editedBulk.id).name, 'Bolivia nuevo Granel');
+assert.equal(resetBulkName.orderProducts.find(({id}) => id === editedBulk.id).active, false);
 
 const entered = {name: 'Pedido nuevo', lines: [
   {productId: 7, quantity: 2.5},
@@ -108,7 +175,7 @@ const savedOrders = validateOrders([...migratedOrders, entered], independentGrid
 const reopened = restorePlanning(JSON.parse(JSON.stringify({
   ...independentGrid, orders: savedOrders, totalsStale: true,
 })));
-assert.deepEqual(reopened.orders.at(-1), entered);
+assert.deepEqual(reopened.orders.at(-1), validateOrders([entered], independentGrid)[0]);
 assert.equal(reopened.totalsStale, true);
 assert.deepEqual(reopened.planning, independentGrid);
 const rebuilt = rebuildOrderGrid(reopened.planning, reopened.orders);
@@ -250,4 +317,4 @@ assert.equal(reset.roastProduction.lot, '');
 assert.equal(reset.roastProduction.rows.reduce((total, {batches}) => total + batches, 0), reset.roastLabels.length);
 assert.ok(roastCards(calculateRoast(reset).coffees, reset.roastPlan).every(({needsReview}) => !needsReview));
 assert.deepEqual(restorePlanning(reset).planning, validate(reset));
-console.log('OK: cálculos, pedidos, stock, migración, respaldos, plan editable de bachas, lotes y reinicio de producción.');
+console.log('OK: cálculos, pedidos de granel y bolsas, stock, migración, respaldos, plan editable de bachas, lotes y reinicio de producción.');
