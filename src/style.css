@@ -258,6 +258,10 @@ html { scroll-padding-top: 120px; }
 .roast-card p, .roast-empty { margin: 4px 0; color: #536b7f; font-size: .875rem; }
 .roast-card strong { color: var(--ink); }
 .roast-card [data-deficit="true"] { color: #a22d19; }
+.roast-labels-table { text-align: left; }
+.roast-labels-table :is(th, td):first-child { position: static; min-width: 0; }
+.roast-labels-table input { max-width: none; min-width: 110px; text-align: left; }
+.roast-labels-table td:nth-child(-n+2) input { min-width: 140px; }
 #roast-calculation summary {
   width: fit-content;
   padding: 10px 14px;

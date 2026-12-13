@@ -324,6 +324,35 @@ function restoreRoastPlan(data, planning) {
   return suggestRoastPlan(calculateRoast(planning).coffees);
 }
 
+export function roastLabelDefaults(planning, day = productionDate()) {
+  const {number, date} = planning.lots[0];
+  return {date: (date || day).split('-').reverse().join('/'), lot: number};
+}
+
+export function suggestRoastLabels(planning, roastPlan, day) {
+  const batchesByCoffee = new Map(roastPlan.map(({coffeeId, batches}) => [coffeeId, batches]));
+  const defaults = roastLabelDefaults(planning, day);
+  return planning.origins.flatMap(({id, name}) => {
+    const batches = batchesByCoffee.get(id);
+    if (!batches) return [];
+    const [coffee1, ...rest] = name.trim().toLocaleUpperCase('es-AR').split(/\s+/);
+    const coffee2 = rest.join(' ');
+    return Array.from({length: batches}, () => ({coffee1, coffee2, ...defaults}));
+  });
+}
+
+function validateRoastLabels(labels) {
+  const error = 'Las etiquetas de tueste del respaldo no son válidas.';
+  if (!Array.isArray(labels)) throw new Error(error);
+  return labels.map(label => {
+    const {coffee1, coffee2, date, lot} = label ?? {};
+    if (![coffee1, coffee2, date, lot].every(value => typeof value === 'string' && !/[\r\n]/.test(value))) {
+      throw new Error(error);
+    }
+    return {coffee1, coffee2, date, lot};
+  });
+}
+
 export function restorePlanning(data) {
   const planning = validate(data);
   const hasOrders = Object.hasOwn(data, 'orders');
@@ -338,7 +367,11 @@ export function restorePlanning(data) {
   const roastPlanStale = Object.hasOwn(data, 'roastPlanStale') ? data.roastPlanStale : false;
   if (typeof roastPlanStale !== 'boolean') throw new Error('El estado del plan de tueste del respaldo no es válido.');
   orderBalances(planning);
-  return {planning, orders, totalsStale, roastPlan: restoreRoastPlan(data, planning), roastPlanStale};
+  const roastPlan = restoreRoastPlan(data, planning);
+  const roastLabels = Object.hasOwn(data, 'roastLabels')
+    ? validateRoastLabels(data.roastLabels)
+    : suggestRoastLabels(planning, roastPlan);
+  return {planning, orders, totalsStale, roastPlan, roastPlanStale, roastLabels};
 }
 
 export function resetLots(lots, date) {
@@ -350,5 +383,7 @@ export function startProduction(previous, date) {
   planning.products = planning.products.map(product => ({...product, stock: 0}));
   planning.lots = resetLots(planning.lots, date);
   const calculation = calculateRoast(planning);
-  return {...planning, orders: [], totalsStale: false, roastPlan: suggestRoastPlan(calculation.coffees), roastPlanStale: false};
+  const roastPlan = suggestRoastPlan(calculation.coffees);
+  return {...planning, orders: [], totalsStale: false, roastPlan, roastPlanStale: false,
+    roastLabels: suggestRoastLabels(planning, roastPlan, date)};
 }

@@ -6,6 +6,11 @@
     "test": "node test.mjs"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "wrangler": "4.173.1"
+  },
+  "dependencies": {
+    "@pdf-lib/fontkit": "1.1.1",
+    "pdf-lib": "1.17.1"
   }
 }

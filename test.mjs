@@ -188,6 +188,7 @@ withLots.lots.push(
   {id: 3, name: 'Microlote', number: '1470', date: '2026-12-07'},
 );
 withLots.lots[0].number = '1468';
+withLots.lots[0].date = '2026-12-08';
 withLots.products[0].lotId = 2;
 withLots.origins[1].lotId = 3;
 const lotsAfterReload = restorePlanning(JSON.parse(JSON.stringify({...withLots, roastPlan: manual, orders: migratedOrders})));
@@ -196,6 +197,15 @@ assert.equal(lotsByProduct.get('Brasil Bob-O-Link').number, '1468');
 assert.equal(lotsByProduct.get('Blend Delirante').number, '001469');
 assert.equal(lotsByProduct.get('Perú Caturra').date, '2026-12-07');
 assert.deepEqual(lotsAfterReload.roastPlan, manual);
+const brazilBatches = manual.find(({coffeeId}) => coffeeId === 1).batches;
+assert.equal(lotsAfterReload.roastLabels.length, manual.reduce((total, {batches}) => total + batches, 0));
+assert.deepEqual(lotsAfterReload.roastLabels.filter(({coffee2}) => coffee2 === 'BOB-O-LINK'),
+  Array.from({length: brazilBatches}, () => ({coffee1: 'BRASIL', coffee2: 'BOB-O-LINK', date: '08/12/2026', lot: '1468'})));
+assert.ok(lotsAfterReload.roastLabels.every(({date, lot}) => date === '08/12/2026' && lot === '1468'));
+const customLabels = [{coffee1: 'Perú manual', coffee2: '', date: '09/12/2026', lot: '001470'}];
+assert.deepEqual(restorePlanning({...withLots, roastLabels: customLabels}).roastLabels, customLabels);
+assert.deepEqual(restorePlanning({...withLots, roastLabels: []}).roastLabels, []);
+assert.throws(() => restorePlanning({...withLots, roastLabels: [{...customLabels[0], lot: 1470}]}), /etiquetas de tueste/);
 assert.deepEqual(calculate(lotsAfterReload.planning), c);
 assert.deepEqual(validate(addCurrentStock(lotsAfterReload.planning, [])).lots, withLots.lots);
 assert.throws(() => validate({...withLots, lots: withLots.lots.slice(1)}), /General/);
@@ -213,6 +223,8 @@ assert.deepEqual(reset.products.map(({target}) => target), withLots.products.map
 assert.deepEqual(reset.lots, withLots.lots.map(lot => ({...lot, number: '', date: '2026-12-12'})));
 assert.deepEqual(productLots(reset).map(({lot}) => lot.id), productLots(withLots).map(({lot}) => lot.id));
 assert.ok(reset.roastPlan.length > 0);
+assert.equal(reset.roastLabels.length, reset.roastPlan.reduce((total, {batches}) => total + batches, 0));
+assert.ok(reset.roastLabels.every(({date, lot}) => date === '12/12/2026' && lot === ''));
 assert.ok(roastCards(calculateRoast(reset).coffees, reset.roastPlan).every(({needsReview}) => !needsReview));
 assert.deepEqual(restorePlanning(reset).planning, validate(reset));
 console.log('OK: cálculos, pedidos, stock, migración, respaldos, plan editable de bachas, lotes y reinicio de producción.');

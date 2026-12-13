@@ -1,4 +1,4 @@
-import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, rebuildOrderGrid, addCurrentStock, productLots, productionDate, resetLots} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, rebuildOrderGrid, addCurrentStock, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
@@ -11,7 +11,7 @@ const historyTime = new Intl.DateTimeFormat('es-AR', {timeStyle: 'medium', timeZ
 const raw = n => n === 0 ? '' : Number(n.toPrecision(12)).toLocaleString('en-US', {useGrouping: false, maximumFractionDigits: 12});
 const decimalText = value => value.trim().replace(',', '.').replace(/\.$/, '');
 const esc = x => String(x).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-let state, roastPlan, liveRoast, orders, totalsStale, roastPlanStale, draft, tab = 'pedidos', dirty = false;
+let state, roastPlan, roastLabels, liveRoast, orders, totalsStale, roastPlanStale, draft, tab = 'pedidos', dirty = false;
 let totalsOpen = false;
 let roastCalculationOpen = false;
 let session, saveQueue = Promise.resolve(), pendingSaves = 0, saveError = null, changingSession = false;
@@ -23,7 +23,7 @@ function notice(msg = '') {
 }
 
 function planningBackup() {
-  return {...state, roastPlan, orders, totalsStale, roastPlanStale};
+  return {...state, roastPlan, orders, totalsStale, roastPlanStale, roastLabels};
 }
 
 async function d1Request(path, method = 'GET', payload) {
@@ -65,7 +65,7 @@ function save(message = 'Cambios guardados') {
 }
 
 function applySession({snapshot, ...metadata}) {
-  ({planning: state, roastPlan, orders, totalsStale, roastPlanStale} = restorePlanning(snapshot));
+  ({planning: state, roastPlan, orders, totalsStale, roastPlanStale, roastLabels} = restorePlanning(snapshot));
   session = metadata;
   dirty = false;
   draft = structuredClone(state);
@@ -112,18 +112,24 @@ function commitGrid(next, message) {
 }
 
 function regeneratePlanning(step) {
-  const rebuildBase = step !== 'plan';
-  const rebuildPlan = step !== 'base';
-  const planning = rebuildBase ? rebuildOrderGrid(state, orders) : state;
+  if (step === 'labels') {
+    roastLabels = suggestRoastLabels(state, roastPlan, session.date);
+    save('Etiquetas regeneradas');
+    return;
+  }
+  const planning = rebuildOrderGrid(state, orders);
   const calculation = calculateRoast(planning);
-  const plan = rebuildPlan ? suggestRoastPlan(calculation.coffees) : roastPlan;
-  if (rebuildPlan) roastPlanStale = false;
-  else roastPlanStale ||= totalsStale;
-  if (rebuildBase) totalsStale = false;
+  if (step === 'all') {
+    const plan = suggestRoastPlan(calculation.coffees);
+    roastLabels = suggestRoastLabels(planning, plan, session.date);
+    roastPlan = plan;
+    roastPlanStale = false;
+  } else {
+    roastPlanStale ||= totalsStale;
+  }
+  totalsStale = false;
   state = planning;
-  roastPlan = plan;
-  const message = {base: 'Totales de pedidos guardados', plan: 'Plan de tueste guardado', all: 'Planificación regenerada'};
-  save(message[step]);
+  save(step === 'all' ? 'Planificación regenerada' : 'Totales de pedidos guardados');
 }
 
 function input(value, attrs, label) {
@@ -284,8 +290,8 @@ function roastView() {
       <div class="panel-head">
         <h2 id="roast-plan-title">Plan de tueste</h2>
         <div class="actions">
-          <button id="print">Imprimir tueste</button>
-          <button id="regenerate-roast" type="button" data-regenerate="plan">Regenerar</button>
+          <button type="button" data-print-roast-labels${roastLabels.length ? '' : ' disabled'}>Imprimir tueste</button>
+          <button id="regenerate-roast" type="button" data-regenerate="all">Regenerar</button>
         </div>
         <span class="print-date" id="roast-print-date"></span>
       </div>
@@ -301,6 +307,44 @@ function roastView() {
       </table></div>
       <div class="hint">El cálculo aplica el stock tostado disponible a los pedidos directos y a los componentes de los blends. Verde necesario = tostado necesario ÷ (1 − merma).</div></div>
     </details>`;
+}
+
+function roastLabelsView() {
+  const columns = [['coffee1', 'Café 1'], ['coffee2', 'Café 2'], ['date', 'Fecha'], ['lot', 'Lote']];
+  const rows = roastLabels.map((row, index) => `<tr>
+    ${columns.map(([field, label]) => `<td><input value="${esc(row[field])}" autocomplete="off"
+      data-label-row="${index}" data-label-field="${field}" aria-label="${label}, etiqueta ${index + 1}"></td>`).join('')}
+    <td><button type="button" data-remove-roast-label="${index}" aria-label="Quitar etiqueta ${index + 1}">Quitar</button></td>
+  </tr>`).join('');
+  return `<section class="panel" aria-labelledby="roast-labels-title">
+    <div class="panel-head">
+      <h2 id="roast-labels-title">Impresión</h2>
+      <div class="actions">
+        <button id="add-roast-label" type="button">+ Agregar fila</button>
+        <button id="regenerate-roast-labels" type="button" data-regenerate="labels">Regenerar</button>
+        <button class="primary" type="button" data-print-roast-labels${rows ? '' : ' disabled'}>Imprimir</button>
+      </div>
+    </div>
+    <div class="table-wrap"><table class="roast-labels-table">
+      <thead><tr>${columns.map(([, label]) => `<th scope="col">${label}</th>`).join('')}
+        <th scope="col"><span class="sr-only">Acciones</span></th>
+      </tr></thead>
+      <tbody>${rows || '<tr><td colspan="5">Todavía no hay etiquetas.</td></tr>'}</tbody>
+    </table></div>
+  </section>`;
+}
+
+async function downloadRoastLabels(button) {
+  const labels = roastLabels;
+  const date = session.date;
+  button.disabled = true;
+  try {
+    const {createRoastLabelsPdf} = await import('./roast-label-pdf.mjs');
+    const pdf = await createRoastLabelsPdf(labels);
+    downloadFile(new Blob([pdf], {type: 'application/pdf'}), `etiquetas-tueste-${date}.pdf`);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function roastLotsView() {
@@ -542,6 +586,8 @@ function render() {
     $('#content').innerHTML = liveRoast ? roastView() : '';
   } else if (tab === 'roast-lots') {
     $('#content').innerHTML = roastLotsView();
+  } else if (tab === 'roast-labels') {
+    $('#content').innerHTML = roastLabelsView();
   } else if (tab === 'history') {
     $('#content').innerHTML = historyView();
   } else {
@@ -666,6 +712,11 @@ function editContentField(el, edit) {
 $('#content').addEventListener('input', e => {
   const el = e.target;
   if (!el.matches('input')) return;
+  if (el.dataset.labelField !== undefined) {
+    const index = Number(el.dataset.labelRow);
+    roastLabels = roastLabels.with(index, {...roastLabels[index], [el.dataset.labelField]: el.value});
+    return;
+  }
   editContentField(el, () => {
     if (el.dataset.row !== undefined) {
       if (tab !== 'stock' || el.value.trim() !== '-') numeric(el.value, tab === 'stock');
@@ -681,6 +732,13 @@ $('#content').addEventListener('input', e => {
 
 $('#content').addEventListener('focusout', e => {
   const el = e.target;
+  if (el.dataset.labelField !== undefined) {
+    if (el.value !== el.defaultValue) {
+      el.defaultValue = el.value;
+      save('Etiquetas guardadas');
+    }
+    return;
+  }
   if (el.dataset.row === undefined || el.value === el.defaultValue) return;
   editContentField(el, () => {
     const value = numeric(el.value, tab === 'stock');
@@ -902,7 +960,7 @@ function deleteOrders(remaining, message) {
   render();
 }
 
-$('#content').addEventListener('click', e => {
+$('#content').addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.id === 'discard-config' || b.id === 'discard-roast-lots') {
@@ -929,10 +987,24 @@ $('#content').addEventListener('click', e => {
       render();
       const focus = tab === 'pedidos'
         ? $('#order-totals:not([hidden]) #regenerate-orders') ?? $('#toggle-order-totals')
-        : $('#regenerate-roast');
+        : $('#regenerate-roast') ?? $('#regenerate-roast-labels');
       focus?.focus({preventScroll: true});
-    } else if (b.id === 'print') {
-      window.print();
+    } else if (b.hasAttribute('data-print-roast-labels')) {
+      notice();
+      await downloadRoastLabels(b);
+    } else if (b.id === 'add-roast-label') {
+      const index = roastLabels.length;
+      roastLabels = [...roastLabels, {coffee1: '', coffee2: '', ...roastLabelDefaults(state, session.date)}];
+      save('Etiqueta agregada');
+      render();
+      $(`[data-label-row="${index}"]`).focus();
+    } else if (b.dataset.removeRoastLabel !== undefined) {
+      const index = Number(b.dataset.removeRoastLabel);
+      roastLabels = roastLabels.toSpliced(index, 1);
+      save('Etiqueta quitada');
+      render();
+      const next = Math.min(index, roastLabels.length - 1);
+      ($(`[data-remove-roast-label="${next}"]`) ?? $('#add-roast-label')).focus();
     } else if (b.id === 'toggle-order-totals') {
       totalsOpen = !totalsOpen;
       b.setAttribute('aria-expanded', String(totalsOpen));
@@ -1296,6 +1368,15 @@ $('#order-form').onsubmit = e => {
   }
 };
 
+function downloadFile(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 $('#export').onclick = () => {
   if (!state) return;
   if (hasInvalid() || dirty) {
@@ -1303,12 +1384,7 @@ $('#export').onclick = () => {
     return;
   }
   const blob = new Blob([JSON.stringify(planningBackup(), null, 2)], {type: 'application/json'});
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `produccion-delirante-${session?.date ?? productionDate()}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadFile(blob, `produccion-delirante-${session?.date ?? productionDate()}.json`);
 };
 
 $('#import').onclick = () => $('#file').click();
@@ -1319,7 +1395,7 @@ $('#file').onchange = async e => {
     if (file.size > 10e6) throw new Error('El respaldo supera el tamaño permitido.');
     const restored = restorePlanning(JSON.parse(await file.text()));
     if (!confirm('Importar reemplazará toda la planificación actual, incluidos los cambios sin guardar. ¿Continuar?')) return;
-    ({planning: state, roastPlan, orders, totalsStale, roastPlanStale} = restored);
+    ({planning: state, roastPlan, orders, totalsStale, roastPlanStale, roastLabels} = restored);
     save();
     dirty = false;
     draft = structuredClone(state);
