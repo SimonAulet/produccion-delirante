@@ -47,6 +47,18 @@
   <div class="workspace-content"><div id="notice" role="alert" hidden></div><section id="content" aria-live="off"></section></div>
 </div>
 <footer><span>Historial de producción · Stock manual</span></footer></main>
+<dialog id="roast-lot-dialog" aria-labelledby="roast-lot-title">
+  <form id="roast-lot-form" method="dialog">
+    <h2 id="roast-lot-title">Ingresar lote</h2>
+    <label>Número de lote General<input name="number" maxlength="100" autocomplete="off" required autofocus></label>
+    <label>Fecha<input type="date" name="date" min="0001-01-01" max="9999-12-31" required></label>
+    <p id="roast-lot-error" role="alert" hidden></p>
+    <div class="actions">
+      <button id="cancel-roast-lot" type="button">Cancelar</button>
+      <button class="primary" type="submit">Guardar lote</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="add-lot-dialog" aria-labelledby="add-lot-title">
   <form id="add-lot-form" method="dialog">
     <h2 id="add-lot-title">Agregar lote</h2>

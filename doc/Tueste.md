@@ -17,4 +17,8 @@ El cálculo usa primero el stock de cada blend para cubrir sus pedidos y su stoc
 
 ## Lotes y fechas
 
+**Ingresar lote**, en **Plan de tueste**, abre la carga del lote **General** con el número vacío y la fecha de hoy. Al guardar, el cambio aparece en **Lotes y fechas**.
+
+Los cambios en **Lotes y fechas** se guardan automáticamente. Al modificar un lote desde cualquiera de las dos pantallas, aparece el aviso en **Tueste**. **Regenerar**, desde el aviso, reconstruye los totales, el plan y las impresiones.
+
 **Reiniciar lotes** deja vacío el número de todos los lotes y guarda la fecha de hoy según la hora de Buenos Aires. Se conservan los nombres y las asignaciones a cafés y blends.

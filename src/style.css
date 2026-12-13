@@ -221,9 +221,10 @@ html { scroll-padding-top: 120px; }
   text-decoration: underline;
 }
 .text-button:hover { background: transparent; }
-.roast-plan .panel-head h2 { margin: 0; }
-.roast-plan .panel-head { flex-wrap: wrap; }
-.roast-plan .actions { flex-wrap: wrap; }
+.roast-plan .panel-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.roast-plan .panel-head h2 { margin: 0; text-transform: uppercase; }
+.roast-plan-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.roast-plan .actions { flex-wrap: wrap; justify-content: flex-end; }
 .regenerate-action { border-color: #d89385; background: #fff2ee; color: #982e21; }
 .regenerate-action:hover { background: #ffe2da; }
 .roast-cards {
@@ -314,7 +315,7 @@ html { scroll-padding-top: 120px; }
 }
 #roast-calculation summary:hover { background: #edf2f6; }
 #roast-calculation summary:focus-visible { outline: 3px solid #dc6c42; outline-offset: 3px; }
-#roast-lots-form { display: grid; gap: 14px; padding: 16px 24px 24px; }
+.roast-lot-fields { display: grid; gap: 14px; padding: 16px 24px 24px; }
 .roast-lot {
   min-width: 0;
   margin: 0;
@@ -327,8 +328,7 @@ html { scroll-padding-top: 120px; }
 .roast-lot-inputs label { display: grid; gap: 4px; flex: 1 1 150px; max-width: 260px; font-size: .875rem; }
 .roast-lot-inputs input { min-width: 0; padding: 8px 10px; border: 1px solid #bdcad5; border-radius: 5px; color: var(--ink); }
 .roast-lot p { margin: 10px 0 0; color: #536b7f; font-size: .875rem; overflow-wrap: anywhere; }
-#roast-lots-form .actions { flex-wrap: wrap; justify-content: flex-end; }
-#add-lot-error { color: #a22d19; font-size: .875rem; }
+#add-lot-error, #roast-lot-error { color: #a22d19; font-size: .875rem; }
 .config-toolbar .actions, .panel-head > button { flex-shrink: 0; }
 .config-name, .config-lot, .blend-share input, .blend-component select {
   min-width: 0;
@@ -396,7 +396,7 @@ html { scroll-padding-top: 120px; }
   #add-destination { flex-shrink: 1; }
   .config-toolbar { flex-direction: column; gap: 10px; }
   .coffee-table :is(th, td):first-child, .lot-config-table :is(th, td):first-child { position: static; min-width: 0; padding-left: 12px; }
-  #roast-lots-form { padding: 12px; }
+  .roast-lot-fields { padding: 12px; }
   .blend { padding: 16px; }
   .blend-component { grid-template-columns: minmax(0, 1fr) 75px auto; gap: 6px; }
   .blend-component button { padding: 8px; }
@@ -406,6 +406,7 @@ html { scroll-padding-top: 120px; }
   .workspace { display: block; margin: 0; }
   .roast-status { padding: 0; background: white; border: 0; color: black; }
   .roast-status span { display: none; }
+  .roast-plan-tools { display: none; }
   #roast-calculation, .roast-batches input { display: none; }
   .roast-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0; }
   .roast-card { break-inside: avoid; background: white; padding: 10px; }

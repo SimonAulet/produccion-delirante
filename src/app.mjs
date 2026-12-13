@@ -293,13 +293,20 @@ function roastView() {
     </div>
     <section class="panel roast-plan" aria-labelledby="roast-plan-title">
       <div class="panel-head">
-        <h2 id="roast-plan-title">Plan de tueste</h2>
-        <div class="actions">
-          <button class="primary" type="button" data-print-roast="production"${roastProduction.rows.length ? '' : ' disabled'}>Imprimir tueste</button>
-          <button class="primary" type="button" data-print-roast="labels"${roastLabels.length ? '' : ' disabled'}>Imprimir etiquetas</button>
-          <button class="regenerate-action" id="regenerate-roast" type="button" data-regenerate="all">Regenerar</button>
+        <div class="roast-plan-row">
+          <h2 id="roast-plan-title">Plan de tueste</h2>
+          <div class="actions">
+            <button class="regenerate-action" id="regenerate-roast" type="button" data-regenerate="all">Regenerar</button>
+          </div>
+          <span class="print-date" id="roast-print-date"></span>
         </div>
-        <span class="print-date" id="roast-print-date"></span>
+        <div class="roast-plan-row roast-plan-tools">
+          <button id="load-roast-lot" type="button" aria-haspopup="dialog">Ingresar lote</button>
+          <div class="actions">
+            <button class="primary" type="button" data-print-roast="production"${roastProduction.rows.length ? '' : ' disabled'}>Imprimir tueste</button>
+            <button class="primary" type="button" data-print-roast="labels"${roastLabels.length ? '' : ' disabled'}>Imprimir etiquetas</button>
+          </div>
+        </div>
       </div>
       <div class="roast-cards">${cards || '<p class="roast-empty">Por ahora no hay cafés para tostar.</p>'}</div>
     </section>
@@ -398,7 +405,6 @@ async function downloadRoastPrint(button) {
 }
 
 function roastLotsView() {
-  const today = productionDate();
   const productNames = new Map(state.lots.map(({id}) => [id, []]));
   for (const {product, lot} of productLots(state)) productNames.get(lot.id).push(product.name);
   const fields = state.lots.map(({id, name, number, date}) => {
@@ -406,8 +412,8 @@ function roastLotsView() {
     return `<fieldset class="roast-lot">
       <legend>${esc(name)}</legend>
       <div class="roast-lot-inputs">
-        <label>Número de lote<input name="number-${id}" value="${esc(number)}" maxlength="100" autocomplete="off"></label>
-        <label>Fecha<input type="date" name="date-${id}" value="${esc(date || today)}" min="0001-01-01" max="9999-12-31"></label>
+        <label>Número de lote<input data-lot-id="${id}" data-lot-field="number" value="${esc(number)}" maxlength="100" autocomplete="off"></label>
+        <label>Fecha<input type="date" data-lot-id="${id}" data-lot-field="date" value="${esc(date)}" min="0001-01-01" max="9999-12-31"></label>
       </div>
       <p>${products.length ? `Productos asignados: ${esc(products.join(', '))}` : 'Sin productos asignados.'}</p>
     </fieldset>`;
@@ -417,40 +423,55 @@ function roastLotsView() {
       <h2 id="roast-lots-title">Lotes y fechas</h2>
       <button id="reset-roast-lots" type="button">Reiniciar lotes</button>
     </div>
-    <form id="roast-lots-form">
-      ${fields}
-      <div class="actions">
-        <button id="discard-roast-lots" type="button">Descartar</button>
-        <button id="save-roast-lots" class="primary" type="submit">Guardar lotes y fechas</button>
-      </div>
-    </form>
+    <div class="roast-lot-fields">${fields}</div>
   </section>`;
 }
 
-function saveRoastLots(lots, message, buttonSelector) {
-  state = validate({...state, lots});
-  dirty = false;
+function saveRoastLots(lots, message = 'Lotes y fechas guardados') {
+  const next = validate({...state, lots});
+  const changed = next.lots.some(({number, date}, index) =>
+    number !== state.lots[index].number || date !== state.lots[index].date);
+  if (!changed) return;
+  state = next;
+  roastPlanStale = true;
   save(message);
-  notice();
-  render();
-  $(buttonSelector).focus({preventScroll: true});
+  refreshSummary();
+  refreshNavigation();
 }
 
-$('#content').addEventListener('submit', e => {
-  if (e.target.id !== 'roast-lots-form') return;
+function editRoastLot(el) {
+  if (!el.validity.valid) throw new Error('Ingresá una fecha válida.');
+  const id = Number(el.dataset.lotId);
+  saveRoastLots(state.lots.map(lot => lot.id === id ? {...lot, [el.dataset.lotField]: el.value} : lot));
+}
+
+const roastLotDialog = $('#roast-lot-dialog');
+const roastLotForm = $('#roast-lot-form');
+const roastLotError = $('#roast-lot-error');
+
+function openRoastLot() {
+  roastLotForm.reset();
+  roastLotForm.elements.date.value = productionDate();
+  roastLotError.hidden = true;
+  roastLotDialog.showModal();
+}
+
+$('#cancel-roast-lot').onclick = () => roastLotDialog.close();
+roastLotForm.onsubmit = e => {
   e.preventDefault();
+  if (changingSession) return;
   try {
-    const fields = new FormData(e.target);
-    const lots = state.lots.map(lot => ({
-      ...lot,
-      number: fields.get(`number-${lot.id}`),
-      date: fields.get(`date-${lot.id}`),
-    }));
-    saveRoastLots(lots, 'Lotes y fechas guardados', '#save-roast-lots');
+    const {number, date} = roastLotForm.elements;
+    if (!number.value.trim()) throw new Error('Ingresá el número de lote.');
+    const [general, ...otherLots] = state.lots;
+    saveRoastLots([{...general, number: number.value, date: date.value}, ...otherLots], 'Lote General guardado');
+    roastLotDialog.close();
+    notice();
   } catch (err) {
-    notice(err.message);
+    roastLotError.textContent = err.message;
+    roastLotError.hidden = false;
   }
-});
+};
 
 function lotSelect(lotId, attrs, label) {
   const options = draft.lots.map(({id, name}) =>
@@ -789,8 +810,8 @@ $('#content').addEventListener('input', e => {
       if (tab !== 'stock' || el.value.trim() !== '-') numeric(el.value, tab === 'stock');
     } else if (el.dataset.roastBatches !== undefined) {
       editRoastCard(el);
-    } else if (tab === 'roast-lots') {
-      dirty = true;
+    } else if (el.dataset.lotField !== undefined) {
+      editRoastLot(el);
     } else {
       editConfig(el);
     }
@@ -1030,9 +1051,9 @@ function deleteOrders(remaining, message) {
 $('#content').addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
-  if (b.id === 'discard-config' || b.id === 'discard-roast-lots') {
+  if (b.id === 'discard-config') {
     if (dirty && !confirm('¿Descartar los cambios sin guardar?')) return;
-    if (tab === 'config') draft = structuredClone(state);
+    draft = structuredClone(state);
     dirty = false;
     notice();
     render();
@@ -1046,8 +1067,13 @@ $('#content').addEventListener('click', async e => {
     if (tab === 'config') {
       if (b.id === 'save-config') saveConfig();
       else editCatalog(b);
+    } else if (b.id === 'load-roast-lot') {
+      openRoastLot();
     } else if (b.id === 'reset-roast-lots') {
-      saveRoastLots(resetLots(state.lots, productionDate()), 'Lotes reiniciados', '#reset-roast-lots');
+      saveRoastLots(resetLots(state.lots, productionDate()), 'Lotes reiniciados');
+      notice();
+      render();
+      $('#reset-roast-lots').focus({preventScroll: true});
     } else if (b.dataset.regenerate) {
       regeneratePlanning(b.dataset.regenerate);
       notice();
