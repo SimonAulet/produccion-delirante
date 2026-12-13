@@ -224,6 +224,8 @@ html { scroll-padding-top: 120px; }
 .roast-plan .panel-head h2 { margin: 0; }
 .roast-plan .panel-head { flex-wrap: wrap; }
 .roast-plan .actions { flex-wrap: wrap; }
+.regenerate-action { border-color: #d89385; background: #fff2ee; color: #982e21; }
+.regenerate-action:hover { background: #ffe2da; }
 .roast-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
@@ -262,6 +264,43 @@ html { scroll-padding-top: 120px; }
 .roast-labels-table :is(th, td):first-child { position: static; min-width: 0; }
 .roast-labels-table input { max-width: none; min-width: 110px; text-align: left; }
 .roast-labels-table td:nth-child(-n+2) input { min-width: 140px; }
+.roast-print { --print-border: #aebdcc; --print-table-band: #dce6ef; }
+.roast-print-header,
+.roast-print-panel {
+  background: white;
+  border: 2px solid var(--print-border);
+  border-radius: 10px;
+}
+.roast-print-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px 22px;
+}
+.roast-print-header h2 { margin: 0; }
+.roast-print-panel .panel-head { flex-wrap: wrap; border-bottom-color: var(--print-border); }
+.roast-print-panel .table-wrap { position: relative; }
+.roast-print-panel thead th {
+  background: var(--print-table-band);
+  border-bottom-color: var(--print-border);
+  color: var(--ink);
+}
+.roast-print-fields { display: flex; flex-wrap: wrap; gap: 12px 18px; padding: 16px 24px; border-bottom: 1px solid var(--print-border); }
+.roast-print-fields label { display: grid; gap: 6px; color: var(--ink); font-size: .875rem; }
+.roast-print-fields input { width: 155px; padding: 8px 10px; border: 1px solid #d9e2e8; border-radius: 5px; color: var(--ink); background: #fbfcfd; }
+.roast-production-table :is(th, td):first-child { position: static; min-width: 0; }
+.roast-production-table tbody td:first-child input { max-width: none; min-width: 174px; text-align: left; }
+.roast-production-table tfoot :is(th, td) {
+  background: var(--print-table-band);
+  border-top: 2px solid var(--print-border);
+  border-bottom: 0;
+  color: var(--ink);
+  font-weight: 700;
+}
+.roast-production-table tfoot th { text-align: left; }
 #roast-calculation summary {
   width: fit-content;
   padding: 10px 14px;

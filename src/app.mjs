@@ -1,4 +1,4 @@
-import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, rebuildOrderGrid, addCurrentStock, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, rebuildOrderGrid, addCurrentStock, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
@@ -11,7 +11,7 @@ const historyTime = new Intl.DateTimeFormat('es-AR', {timeStyle: 'medium', timeZ
 const raw = n => n === 0 ? '' : Number(n.toPrecision(12)).toLocaleString('en-US', {useGrouping: false, maximumFractionDigits: 12});
 const decimalText = value => value.trim().replace(',', '.').replace(/\.$/, '');
 const esc = x => String(x).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-let state, roastPlan, roastLabels, liveRoast, orders, totalsStale, roastPlanStale, draft, tab = 'pedidos', dirty = false;
+let state, roastPlan, roastLabels, roastProduction, liveRoast, orders, totalsStale, roastPlanStale, draft, tab = 'pedidos', dirty = false;
 let totalsOpen = false;
 let roastCalculationOpen = false;
 let session, saveQueue = Promise.resolve(), pendingSaves = 0, saveError = null, changingSession = false;
@@ -23,7 +23,7 @@ function notice(msg = '') {
 }
 
 function planningBackup() {
-  return {...state, roastPlan, orders, totalsStale, roastPlanStale, roastLabels};
+  return {...state, roastPlan, orders, totalsStale, roastPlanStale, roastLabels, roastProduction};
 }
 
 async function d1Request(path, method = 'GET', payload) {
@@ -65,7 +65,7 @@ function save(message = 'Cambios guardados') {
 }
 
 function applySession({snapshot, ...metadata}) {
-  ({planning: state, roastPlan, orders, totalsStale, roastPlanStale, roastLabels} = restorePlanning(snapshot));
+  ({planning: state, roastPlan, orders, totalsStale, roastPlanStale, roastLabels, roastProduction} = restorePlanning(snapshot));
   session = metadata;
   dirty = false;
   draft = structuredClone(state);
@@ -111,17 +111,22 @@ function commitGrid(next, message) {
   save(message);
 }
 
+function regenerateRoastPrint(planning, plan) {
+  roastLabels = suggestRoastLabels(planning, plan, session.date);
+  roastProduction = suggestRoastProduction(planning, plan, session.date);
+}
+
 function regeneratePlanning(step) {
-  if (step === 'labels') {
-    roastLabels = suggestRoastLabels(state, roastPlan, session.date);
-    save('Etiquetas regeneradas');
+  if (step === 'print') {
+    regenerateRoastPrint(state, roastPlan);
+    save('Impresión regenerada');
     return;
   }
   const planning = rebuildOrderGrid(state, orders);
   const calculation = calculateRoast(planning);
   if (step === 'all') {
     const plan = suggestRoastPlan(calculation.coffees);
-    roastLabels = suggestRoastLabels(planning, plan, session.date);
+    regenerateRoastPrint(planning, plan);
     roastPlan = plan;
     roastPlanStale = false;
   } else {
@@ -290,8 +295,9 @@ function roastView() {
       <div class="panel-head">
         <h2 id="roast-plan-title">Plan de tueste</h2>
         <div class="actions">
-          <button type="button" data-print-roast-labels${roastLabels.length ? '' : ' disabled'}>Imprimir tueste</button>
-          <button id="regenerate-roast" type="button" data-regenerate="all">Regenerar</button>
+          <button class="primary" type="button" data-print-roast="production"${roastProduction.rows.length ? '' : ' disabled'}>Imprimir tueste</button>
+          <button class="primary" type="button" data-print-roast="labels"${roastLabels.length ? '' : ' disabled'}>Imprimir etiquetas</button>
+          <button class="regenerate-action" id="regenerate-roast" type="button" data-regenerate="all">Regenerar</button>
         </div>
         <span class="print-date" id="roast-print-date"></span>
       </div>
@@ -316,13 +322,12 @@ function roastLabelsView() {
       data-label-row="${index}" data-label-field="${field}" aria-label="${label}, etiqueta ${index + 1}"></td>`).join('')}
     <td><button type="button" data-remove-roast-label="${index}" aria-label="Quitar etiqueta ${index + 1}">Quitar</button></td>
   </tr>`).join('');
-  return `<section class="panel" aria-labelledby="roast-labels-title">
+  return `<section class="panel roast-print-panel" aria-labelledby="roast-labels-title">
     <div class="panel-head">
-      <h2 id="roast-labels-title">Impresión</h2>
+      <h3 id="roast-labels-title">Impresión Etiquetas</h3>
       <div class="actions">
         <button id="add-roast-label" type="button">+ Agregar fila</button>
-        <button id="regenerate-roast-labels" type="button" data-regenerate="labels">Regenerar</button>
-        <button class="primary" type="button" data-print-roast-labels${rows ? '' : ' disabled'}>Imprimir</button>
+        <button class="primary" type="button" data-print-roast="labels"${rows ? '' : ' disabled'}>Imprimir</button>
       </div>
     </div>
     <div class="table-wrap"><table class="roast-labels-table">
@@ -334,14 +339,59 @@ function roastLabelsView() {
   </section>`;
 }
 
-async function downloadRoastLabels(button) {
-  const labels = roastLabels;
-  const date = session.date;
+function roastProductionView() {
+  const rows = roastProduction.rows.map(({coffee, batch, batches}, index) => `<tr>
+    <td><input value="${esc(coffee)}" autocomplete="off" data-production-row="${index}" data-production-field="coffee"
+      aria-label="Café, fila ${index + 1}"></td>
+    <td><input value="${preciseDecimal.format(batch)}" inputmode="decimal" autocomplete="off"
+      data-production-row="${index}" data-production-field="batch" aria-label="Carga por bacha, fila ${index + 1}"></td>
+    <td><input value="${batches}" inputmode="numeric" autocomplete="off"
+      data-production-row="${index}" data-production-field="batches" aria-label="Bachas, fila ${index + 1}"></td>
+    <td><button type="button" data-remove-roast-production="${index}" aria-label="Quitar fila de producción ${index + 1}">Quitar</button></td>
+  </tr>`).join('');
+  return `<section class="panel roast-print-panel" aria-labelledby="roast-production-title">
+    <div class="panel-head">
+      <h3 id="roast-production-title">Impresión Producción</h3>
+      <div class="actions">
+        <button id="add-roast-production" type="button">+ Agregar fila</button>
+        <button class="primary" type="button" data-print-roast="production"${rows ? '' : ' disabled'}>Imprimir</button>
+      </div>
+    </div>
+    <div class="roast-print-fields">
+      <label>Fecha<input type="date" data-production-field="date" value="${esc(roastProduction.date)}" min="0001-01-01" max="9999-12-31"></label>
+      <label>Lote<input data-production-field="lot" value="${esc(roastProduction.lot)}" autocomplete="off"></label>
+    </div>
+    <div class="table-wrap"><table class="roast-production-table">
+      <thead><tr><th scope="col">Café</th><th scope="col">Carga por bacha · kg</th><th scope="col">Bachas</th>
+        <th scope="col"><span class="sr-only">Acciones</span></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="4">Todavía no hay filas de producción.</td></tr>'}</tbody>
+      <tfoot><tr><th scope="row" colspan="2">Total de bachas</th>
+        <td id="roast-production-total">${fmt(totalRoastBatches(roastProduction.rows))}</td><td></td></tr></tfoot>
+    </table></div>
+  </section>`;
+}
+
+function roastPrintView() {
+  return `<section class="roast-print" aria-labelledby="roast-print-title">
+    <header class="roast-print-header">
+      <h2 id="roast-print-title">Impresión</h2>
+      <button class="regenerate-action" id="regenerate-roast-print" type="button" data-regenerate="print">Regenerar</button>
+    </header>
+    ${roastProductionView()}
+    ${roastLabelsView()}
+  </section>`;
+}
+
+async function downloadRoastPrint(button) {
+  const production = button.dataset.printRoast === 'production';
+  const data = production ? roastProduction : roastLabels;
+  const name = production ? 'produccion-a-realizar' : 'etiquetas-tueste';
+  const filename = `${name}-${session.date}.pdf`;
   button.disabled = true;
   try {
-    const {createRoastLabelsPdf} = await import('./roast-label-pdf.mjs');
-    const pdf = await createRoastLabelsPdf(labels);
-    downloadFile(new Blob([pdf], {type: 'application/pdf'}), `etiquetas-tueste-${date}.pdf`);
+    const {createRoastLabelsPdf, createRoastProductionPdf} = await import('./roast-print-pdf.mjs');
+    const createPdf = production ? createRoastProductionPdf : createRoastLabelsPdf;
+    downloadFile(new Blob([await createPdf(data)], {type: 'application/pdf'}), filename);
   } finally {
     button.disabled = false;
   }
@@ -587,7 +637,7 @@ function render() {
   } else if (tab === 'roast-lots') {
     $('#content').innerHTML = roastLotsView();
   } else if (tab === 'roast-labels') {
-    $('#content').innerHTML = roastLabelsView();
+    $('#content').innerHTML = roastPrintView();
   } else if (tab === 'history') {
     $('#content').innerHTML = historyView();
   } else {
@@ -709,6 +759,21 @@ function editContentField(el, edit) {
   }
 }
 
+function editRoastProduction(el) {
+  const {productionField: field, productionRow} = el.dataset;
+  if (!el.validity.valid) throw new Error('Ingresá una fecha válida.');
+  if (productionRow === undefined) {
+    roastProduction = {...roastProduction, [field]: el.value};
+    return;
+  }
+  const value = field === 'coffee' ? el.value : numeric(el.value);
+  if (field === 'batches' && !Number.isSafeInteger(value)) throw new Error('Ingresá una cantidad entera de bachas.');
+  const index = Number(productionRow);
+  const rows = roastProduction.rows.with(index, {...roastProduction.rows[index], [field]: value});
+  roastProduction = {...roastProduction, rows};
+  $('#roast-production-total').textContent = fmt(totalRoastBatches(rows));
+}
+
 $('#content').addEventListener('input', e => {
   const el = e.target;
   if (!el.matches('input')) return;
@@ -718,7 +783,9 @@ $('#content').addEventListener('input', e => {
     return;
   }
   editContentField(el, () => {
-    if (el.dataset.row !== undefined) {
+    if (el.dataset.productionField !== undefined) {
+      editRoastProduction(el);
+    } else if (el.dataset.row !== undefined) {
       if (tab !== 'stock' || el.value.trim() !== '-') numeric(el.value, tab === 'stock');
     } else if (el.dataset.roastBatches !== undefined) {
       editRoastCard(el);
@@ -732,10 +799,10 @@ $('#content').addEventListener('input', e => {
 
 $('#content').addEventListener('focusout', e => {
   const el = e.target;
-  if (el.dataset.labelField !== undefined) {
-    if (el.value !== el.defaultValue) {
+  if (el.dataset.labelField !== undefined || el.dataset.productionField !== undefined) {
+    if (el.value !== el.defaultValue && !el.hasAttribute('aria-invalid')) {
       el.defaultValue = el.value;
-      save('Etiquetas guardadas');
+      save('Impresión guardada');
     }
     return;
   }
@@ -987,11 +1054,25 @@ $('#content').addEventListener('click', async e => {
       render();
       const focus = tab === 'pedidos'
         ? $('#order-totals:not([hidden]) #regenerate-orders') ?? $('#toggle-order-totals')
-        : $('#regenerate-roast') ?? $('#regenerate-roast-labels');
+        : $('#regenerate-roast') ?? $('#regenerate-roast-print');
       focus?.focus({preventScroll: true});
-    } else if (b.hasAttribute('data-print-roast-labels')) {
+    } else if (b.dataset.printRoast) {
       notice();
-      await downloadRoastLabels(b);
+      await downloadRoastPrint(b);
+    } else if (b.id === 'add-roast-production') {
+      const index = roastProduction.rows.length;
+      roastProduction = {...roastProduction, rows: [...roastProduction.rows, {coffee: '', batch: 0, batches: 0}]};
+      save('Fila de producción agregada');
+      render();
+      $(`[data-production-row="${index}"]`).focus();
+    } else if (b.dataset.removeRoastProduction !== undefined) {
+      const index = Number(b.dataset.removeRoastProduction);
+      const rows = roastProduction.rows.toSpliced(index, 1);
+      roastProduction = {...roastProduction, rows};
+      save('Fila de producción quitada');
+      render();
+      const next = Math.min(index, rows.length - 1);
+      ($(`[data-remove-roast-production="${next}"]`) ?? $('#add-roast-production')).focus();
     } else if (b.id === 'add-roast-label') {
       const index = roastLabels.length;
       roastLabels = [...roastLabels, {coffee1: '', coffee2: '', ...roastLabelDefaults(state, session.date)}];
@@ -1395,7 +1476,7 @@ $('#file').onchange = async e => {
     if (file.size > 10e6) throw new Error('El respaldo supera el tamaño permitido.');
     const restored = restorePlanning(JSON.parse(await file.text()));
     if (!confirm('Importar reemplazará toda la planificación actual, incluidos los cambios sin guardar. ¿Continuar?')) return;
-    ({planning: state, roastPlan, orders, totalsStale, roastPlanStale, roastLabels} = restored);
+    ({planning: state, roastPlan, orders, totalsStale, roastPlanStale, roastLabels, roastProduction} = restored);
     save();
     dirty = false;
     draft = structuredClone(state);

@@ -33,8 +33,8 @@ const output = new URL('./dist/client/', import.meta.url);
 await mkdir(output, {recursive: true});
 await Promise.all([
   build({
-    entryPoints: [fileURLToPath(new URL('roast-label-pdf.mjs', sources))],
-    outfile: fileURLToPath(new URL('roast-label-pdf.mjs', output)),
+    entryPoints: [fileURLToPath(new URL('roast-print-pdf.mjs', sources))],
+    outfile: fileURLToPath(new URL('roast-print-pdf.mjs', output)),
     bundle: true,
     format: 'esm',
     target: 'es2022',

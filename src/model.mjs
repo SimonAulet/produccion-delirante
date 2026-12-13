@@ -10,6 +10,7 @@ export function numeric(text, allowNegative = false) {
 }
 
 const nonnegative = n => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+const singleLine = value => typeof value === 'string' && !/[\r\n]/.test(value);
 const validName = name => typeof name === 'string' && !!name.trim() && name.length <= 100;
 const nameKey = name => name.trim().toLowerCase();
 const validTotal = shares => Math.abs(shares.reduce((sum, share) => sum + share, 0) - 1) <= 1e-8;
@@ -324,21 +325,39 @@ function restoreRoastPlan(data, planning) {
   return suggestRoastPlan(calculateRoast(planning).coffees);
 }
 
-export function roastLabelDefaults(planning, day = productionDate()) {
+function roastPrintDefaults(planning, day = productionDate()) {
   const {number, date} = planning.lots[0];
-  return {date: (date || day).split('-').reverse().join('/'), lot: number};
+  return {date: date || day, lot: number};
+}
+
+export function roastLabelDefaults(planning, day) {
+  const {date, lot} = roastPrintDefaults(planning, day);
+  return {date: date.split('-').reverse().join('/'), lot};
+}
+
+function roastPrintRows(planning, roastPlan) {
+  const batchesByCoffee = new Map(roastPlan.map(({coffeeId, batches}) => [coffeeId, batches]));
+  return planning.origins.flatMap(({id, name, batch}) => {
+    const batches = batchesByCoffee.get(id);
+    return batches ? [{coffee: name, batch, batches}] : [];
+  });
 }
 
 export function suggestRoastLabels(planning, roastPlan, day) {
-  const batchesByCoffee = new Map(roastPlan.map(({coffeeId, batches}) => [coffeeId, batches]));
   const defaults = roastLabelDefaults(planning, day);
-  return planning.origins.flatMap(({id, name}) => {
-    const batches = batchesByCoffee.get(id);
-    if (!batches) return [];
-    const [coffee1, ...rest] = name.trim().toLocaleUpperCase('es-AR').split(/\s+/);
+  return roastPrintRows(planning, roastPlan).flatMap(({coffee, batches}) => {
+    const [coffee1, ...rest] = coffee.trim().toLocaleUpperCase('es-AR').split(/\s+/);
     const coffee2 = rest.join(' ');
     return Array.from({length: batches}, () => ({coffee1, coffee2, ...defaults}));
   });
+}
+
+export function suggestRoastProduction(planning, roastPlan, day) {
+  return {...roastPrintDefaults(planning, day), rows: roastPrintRows(planning, roastPlan)};
+}
+
+export function totalRoastBatches(rows) {
+  return rows.reduce((total, {batches}) => total + batches, 0);
 }
 
 function validateRoastLabels(labels) {
@@ -346,11 +365,25 @@ function validateRoastLabels(labels) {
   if (!Array.isArray(labels)) throw new Error(error);
   return labels.map(label => {
     const {coffee1, coffee2, date, lot} = label ?? {};
-    if (![coffee1, coffee2, date, lot].every(value => typeof value === 'string' && !/[\r\n]/.test(value))) {
+    if (![coffee1, coffee2, date, lot].every(singleLine)) {
       throw new Error(error);
     }
     return {coffee1, coffee2, date, lot};
   });
+}
+
+function validateRoastProduction(production) {
+  const error = 'La impresión de producción del respaldo no es válida.';
+  const {date, lot, rows} = production ?? {};
+  if (!validLotDate(date) || !singleLine(lot) || !Array.isArray(rows)) throw new Error(error);
+  const validRows = rows.map(row => {
+    const {coffee, batch, batches} = row ?? {};
+    if (!singleLine(coffee) || !nonnegative(batch) || !Number.isSafeInteger(batches) || batches < 0) {
+      throw new Error(error);
+    }
+    return {coffee, batch, batches};
+  });
+  return {date, lot, rows: validRows};
 }
 
 export function restorePlanning(data) {
@@ -371,7 +404,10 @@ export function restorePlanning(data) {
   const roastLabels = Object.hasOwn(data, 'roastLabels')
     ? validateRoastLabels(data.roastLabels)
     : suggestRoastLabels(planning, roastPlan);
-  return {planning, orders, totalsStale, roastPlan, roastPlanStale, roastLabels};
+  const roastProduction = Object.hasOwn(data, 'roastProduction')
+    ? validateRoastProduction(data.roastProduction)
+    : suggestRoastProduction(planning, roastPlan);
+  return {planning, orders, totalsStale, roastPlan, roastPlanStale, roastLabels, roastProduction};
 }
 
 export function resetLots(lots, date) {
@@ -385,5 +421,6 @@ export function startProduction(previous, date) {
   const calculation = calculateRoast(planning);
   const roastPlan = suggestRoastPlan(calculation.coffees);
   return {...planning, orders: [], totalsStale: false, roastPlan, roastPlanStale: false,
-    roastLabels: suggestRoastLabels(planning, roastPlan, date)};
+    roastLabels: suggestRoastLabels(planning, roastPlan, date),
+    roastProduction: suggestRoastProduction(planning, roastPlan, date)};
 }

@@ -202,6 +202,19 @@ assert.equal(lotsAfterReload.roastLabels.length, manual.reduce((total, {batches}
 assert.deepEqual(lotsAfterReload.roastLabels.filter(({coffee2}) => coffee2 === 'BOB-O-LINK'),
   Array.from({length: brazilBatches}, () => ({coffee1: 'BRASIL', coffee2: 'BOB-O-LINK', date: '08/12/2026', lot: '1468'})));
 assert.ok(lotsAfterReload.roastLabels.every(({date, lot}) => date === '08/12/2026' && lot === '1468'));
+const brazilFive = {...manual.find(({coffeeId}) => coffeeId === 1), batches: 5};
+const legacyPrint = restorePlanning({...withLots, roastPlan: [brazilFive]});
+assert.equal(legacyPrint.roastLabels.length, 5);
+assert.deepEqual(legacyPrint.roastProduction, {
+  date: '2026-12-08', lot: '1468', rows: [{coffee: 'Brasil Bob-O-Link', batch: 12, batches: 5}],
+});
+const customProduction = {
+  date: '2026-12-09', lot: '001470', rows: [{coffee: 'Perú manual', batch: 10.5, batches: 2}],
+};
+assert.deepEqual(restorePlanning({...withLots, roastProduction: customProduction}).roastProduction, customProduction);
+assert.throws(() => restorePlanning({...withLots, roastProduction: {...customProduction, rows: [
+  {...customProduction.rows[0], batches: 1.5},
+]}}), /impresión de producción/);
 const customLabels = [{coffee1: 'Perú manual', coffee2: '', date: '09/12/2026', lot: '001470'}];
 assert.deepEqual(restorePlanning({...withLots, roastLabels: customLabels}).roastLabels, customLabels);
 assert.deepEqual(restorePlanning({...withLots, roastLabels: []}).roastLabels, []);
@@ -225,6 +238,9 @@ assert.deepEqual(productLots(reset).map(({lot}) => lot.id), productLots(withLots
 assert.ok(reset.roastPlan.length > 0);
 assert.equal(reset.roastLabels.length, reset.roastPlan.reduce((total, {batches}) => total + batches, 0));
 assert.ok(reset.roastLabels.every(({date, lot}) => date === '12/12/2026' && lot === ''));
+assert.equal(reset.roastProduction.date, '2026-12-12');
+assert.equal(reset.roastProduction.lot, '');
+assert.equal(reset.roastProduction.rows.reduce((total, {batches}) => total + batches, 0), reset.roastLabels.length);
 assert.ok(roastCards(calculateRoast(reset).coffees, reset.roastPlan).every(({needsReview}) => !needsReview));
 assert.deepEqual(restorePlanning(reset).planning, validate(reset));
 console.log('OK: cálculos, pedidos, stock, migración, respaldos, plan editable de bachas, lotes y reinicio de producción.');
