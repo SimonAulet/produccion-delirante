@@ -204,6 +204,11 @@ export function addCurrentStock(planning, lines) {
   };
 }
 
+export function replaceCurrentStock(planning, lines) {
+  const products = planning.products.map(product => ({...product, stock: 0}));
+  return addCurrentStock({...planning, products}, lines);
+}
+
 export function rebuildOrderGrid(planning, orders) {
   const columns = orders.map(({lines}) => productQuantities(lines));
   return {

@@ -37,6 +37,10 @@ html { scroll-padding-top: 120px; }
 .stock-panel .panel-head { flex-wrap: wrap; }
 .stock-panel th:first-child, .stock-panel td:first-child { min-width: 0; position: static; }
 .stock-panel th:last-child, .stock-panel td:last-child { width: 132px; }
+.stock-current-value { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.stock-adjust-action { flex-shrink: 0; padding: 7px 10px; font-size: 1rem; }
+#stock-adjustment-error { color: #a22d19; font-size: .875rem; }
+#stock-adjustment-error:empty { margin: 0; }
 #stock-entry-hint { margin: 0; font-size: .875rem; }
 .planning-summary {
   position: sticky;
@@ -82,7 +86,6 @@ html { scroll-padding-top: 120px; }
 .production-summary .accent .label { color: #cbd7e1; }
 
 .order-overview .panel-head { padding-block: 16px; }
-.order-overview h2 { margin: 0; }
 .order-list { list-style: none; margin: 0; padding: 0; }
 .order-row {
   display: flex;
@@ -221,12 +224,15 @@ html { scroll-padding-top: 120px; }
   text-decoration: underline;
 }
 .text-button:hover { background: transparent; }
-.roast-plan .panel-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.roast-plan .panel-head h2 { margin: 0; text-transform: uppercase; }
-.roast-plan-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.roast-plan .actions { flex-wrap: wrap; justify-content: flex-end; }
-.regenerate-action { border-color: #d89385; background: #fff2ee; color: #982e21; }
-.regenerate-action:hover { background: #ffe2da; }
+.panel-head-stacked { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.panel-head-stacked h2 { margin: 0; text-transform: uppercase; }
+.panel-head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.panel-head-row .actions { flex-wrap: wrap; justify-content: flex-end; }
+.panel-head-row .actions:first-child { justify-content: flex-start; }
+.warning-action { border-color: #d89385; background: #fff2ee; color: #982e21; }
+.warning-action:hover { background: #ffe2da; }
+.clear-action { border-color: #9f738e; background: #faf0f6; color: #69244d; }
+.clear-action:hover { background: #f3e3ed; }
 .roast-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
@@ -385,7 +391,8 @@ html { scroll-padding-top: 120px; }
   .section-nav { padding: 2px; }
   .section-nav button { padding: 9px 3px; font-size: .75rem; overflow-wrap: anywhere; }
   .section-subnav { margin-left: 3px; padding-left: 2px; }
-  .order-overview .panel-head { flex-wrap: wrap; }
+  .order-overview .panel-head { padding-inline: 12px; }
+  .order-overview .panel-head button { padding-inline: 8px; }
   #orders-table th:first-child, #orders-table td:first-child { min-width: 100px; padding-left: 10px; }
   .stock-panel th:last-child, .stock-panel td:last-child { width: auto; }
   .production-summary:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -406,7 +413,7 @@ html { scroll-padding-top: 120px; }
   .workspace { display: block; margin: 0; }
   .roast-status { padding: 0; background: white; border: 0; color: black; }
   .roast-status span { display: none; }
-  .roast-plan-tools { display: none; }
+  .roast-plan-tools, #clear-orders, .stock-adjust-action { display: none; }
   #roast-calculation, .roast-batches input { display: none; }
   .roast-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0; }
   .roast-card { break-inside: avoid; background: white; padding: 10px; }

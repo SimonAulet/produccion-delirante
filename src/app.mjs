@@ -1,4 +1,4 @@
-import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, rebuildOrderGrid, addCurrentStock, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, rebuildOrderGrid, addCurrentStock, replaceCurrentStock, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
@@ -189,11 +189,20 @@ function ordersView() {
     </button></li>
   `).join('');
   return `${totalsWarning()}<section class="panel order-overview" aria-labelledby="orders-heading">
-    <div class="panel-head">
-      <h2 id="orders-heading">Pedidos</h2>
-      <div class="actions">
-        <button id="clear-orders"${orders.length ? '' : ' disabled'}>Limpiar pedidos</button>
-        <button id="load-order" class="primary">+ Cargar pedido</button>
+    <div class="panel-head panel-head-stacked">
+      <div class="panel-head-row">
+        <h2 id="orders-heading">Pedidos</h2>
+        <button id="clear-orders" class="clear-action" type="button"${orders.length ? '' : ' disabled'}>Limpiar pedidos</button>
+      </div>
+      <div class="panel-head-row">
+        <div class="actions">
+          <button id="load-order" type="button" aria-haspopup="dialog">Cargar pedido</button>
+          ${updateStockButton()}
+        </div>
+        <div class="actions">
+          <button class="primary" type="button" data-print-order="orders">Imprimir pedidos</button>
+          <button class="primary" type="button" data-print-order="labels">Imprimir etiquetas</button>
+        </div>
       </div>
     </div>
     ${rows ? `<ul class="order-list" role="list">${rows}</ul>` : '<p class="order-empty">Todavía no hay pedidos.</p>'}
@@ -229,7 +238,7 @@ function orderGrid() {
         <div><h2>Pedidos y stock</h2><p>Cantidades en kg. Las celdas vacías equivalen a cero.</p></div>
         <div class="actions">
           <button id="add-destination">+ Agregar columna vacía</button>
-          <button id="regenerate-orders" type="button" data-regenerate="base">Regenerar</button>
+          <button id="regenerate-orders" class="warning-action" type="button" data-regenerate="base">Regenerar</button>
         </div>
       </div>
       <div class="table-wrap"><table id="orders-table">
@@ -240,21 +249,31 @@ function orderGrid() {
     </div>`;
 }
 
+function updateStockButton(primary = false) {
+  return `<button id="load-stock"${primary ? ' class="primary"' : ''} type="button" aria-haspopup="dialog">Actualizar stock</button>`;
+}
+
 function stockView() {
   const current = tab === 'stock';
   const title = current ? 'Stock actual' : 'Stock necesario';
   const hint = current ? 'Café tostado disponible, en kg.' : 'Kg de café tostado que querés conservar después de cubrir los pedidos.';
   const products = gridProducts();
-  const rows = products.map((product, row) => `<tr>
-    <td>${esc(product.name)}</td>
-    <td>${input(product[tab], `data-row="${row}" data-col="0"`, `${product.name}, ${title}`)}</td>
-  </tr>`).join('');
+  const rows = products.map((product, row) => {
+    const field = input(product[tab], `data-row="${row}" data-col="0"`, `${product.name}, ${title}`);
+    return `<tr>
+      <td>${esc(product.name)}</td>
+      <td>${current ? `<div class="stock-current-value">${field}
+        <button class="stock-adjust-action" type="button" data-adjust-stock="${product.id}" aria-haspopup="dialog"
+          aria-label="Ajustar stock de ${esc(product.name)}">+</button>
+      </div>` : field}</td>
+    </tr>`;
+  }).join('');
   return `<section class="panel stock-panel" aria-labelledby="stock-heading">
     <div class="panel-head">
       <div><h2 id="stock-heading">${title}</h2><p>${hint}</p></div>
       ${rows ? `<div class="actions">
-        ${current ? '<button id="load-stock" class="primary" type="button">Ingresar stock</button>' : ''}
-        <button id="clear-stock" type="button" aria-label="Vaciar ${title.toLowerCase()}">Vaciar</button>
+        ${current ? updateStockButton(true) : ''}
+        <button id="clear-stock" class="clear-action" type="button" aria-label="Vaciar ${title.toLowerCase()}">Vaciar</button>
       </div>` : ''}
     </div>
     ${rows ? `<div class="table-wrap"><table>
@@ -292,15 +311,15 @@ function roastView() {
       <button type="button" class="text-button" data-regenerate="all">Regenerar</button>
     </div>
     <section class="panel roast-plan" aria-labelledby="roast-plan-title">
-      <div class="panel-head">
-        <div class="roast-plan-row">
+      <div class="panel-head panel-head-stacked">
+        <div class="panel-head-row">
           <h2 id="roast-plan-title">Plan de tueste</h2>
           <div class="actions">
-            <button class="regenerate-action" id="regenerate-roast" type="button" data-regenerate="all">Regenerar</button>
+            <button class="warning-action" id="regenerate-roast" type="button" data-regenerate="all">Regenerar</button>
           </div>
           <span class="print-date" id="roast-print-date"></span>
         </div>
-        <div class="roast-plan-row roast-plan-tools">
+        <div class="panel-head-row roast-plan-tools">
           <button id="load-roast-lot" type="button" aria-haspopup="dialog">Ingresar lote</button>
           <div class="actions">
             <button class="primary" type="button" data-print-roast="production"${roastProduction.rows.length ? '' : ' disabled'}>Imprimir tueste</button>
@@ -382,7 +401,7 @@ function roastPrintView() {
   return `<section class="roast-print" aria-labelledby="roast-print-title">
     <header class="roast-print-header">
       <h2 id="roast-print-title">Impresión</h2>
-      <button class="regenerate-action" id="regenerate-roast-print" type="button" data-regenerate="print">Regenerar</button>
+      <button class="warning-action" id="regenerate-roast-print" type="button" data-regenerate="print">Regenerar</button>
     </header>
     ${roastProductionView()}
     ${roastLabelsView()}
@@ -421,7 +440,7 @@ function roastLotsView() {
   return `<section class="panel" aria-labelledby="roast-lots-title">
     <div class="panel-head">
       <h2 id="roast-lots-title">Lotes y fechas</h2>
-      <button id="reset-roast-lots" type="button">Reiniciar lotes</button>
+      <button id="reset-roast-lots" class="clear-action" type="button">Reiniciar lotes</button>
     </div>
     <div class="roast-lot-fields">${fields}</div>
   </section>`;
@@ -1085,6 +1104,8 @@ $('#content').addEventListener('click', async e => {
     } else if (b.dataset.printRoast) {
       notice();
       await downloadRoastPrint(b);
+    } else if (b.hasAttribute('data-print-order')) {
+      alert('Falta implementar');
     } else if (b.id === 'add-roast-production') {
       const index = roastProduction.rows.length;
       roastProduction = {...roastProduction, rows: [...roastProduction.rows, {coffee: '', batch: 0, batches: 0}]};
@@ -1121,6 +1142,8 @@ $('#content').addEventListener('click', async e => {
       openOrderDialog();
     } else if (b.id === 'load-stock') {
       openOrderDialog({stock: true});
+    } else if (b.dataset.adjustStock !== undefined) {
+      openStockAdjustment(Number(b.dataset.adjustStock));
     } else if (b.id === 'clear-stock') {
       const next = {...state, products: state.products.map(product => ({...product, [tab]: 0}))};
       commitGrid(next, tab === 'stock' ? 'Stock actual vaciado' : 'Stock necesario vaciado');
@@ -1230,7 +1253,9 @@ function addOrderLine(name = '', quantity = null) {
 
 function openOrderDialog({index = null, stock = false} = {}) {
   const order = index === null ? null : orders[index];
-  if (!order && !state.products.length) return notice('Agregá cafés o blends en Configuración para cargar un pedido.');
+  if (!order && !state.products.length) {
+    return notice(`Agregá cafés o blends en Configuración para ${stock ? 'actualizar el stock' : 'cargar un pedido'}.`);
+  }
   selectedOrder = index;
   loadingStock = stock;
   $('#order-form').reset();
@@ -1239,7 +1264,7 @@ function openOrderDialog({index = null, stock = false} = {}) {
   name.required = !stock;
   $('#order-name-field').hidden = stock;
   $('#stock-entry-hint').hidden = !stock;
-  $('#order-title').textContent = stock ? 'Ingresar stock' : order ? 'Editar pedido' : 'Cargar pedido';
+  $('#order-title').textContent = stock ? 'Actualizar stock' : order ? 'Editar pedido' : 'Cargar pedido';
   $('#submit-order').textContent = stock ? 'Guardar' : order ? 'Guardar pedido' : 'Agregar pedido';
   orderLines.replaceChildren();
   orderError.textContent = '';
@@ -1337,8 +1362,8 @@ function readOrderLine(row) {
   } catch (err) {
     orderLineError(kg, err.message);
   }
-  if (quantity === 0) {
-    orderLineError(kg, loadingStock ? 'Ingresá una cantidad en kg distinta de cero.' : 'Ingresá una cantidad en kg mayor que cero.');
+  if (!kg.value.trim() || (!loadingStock && quantity === 0)) {
+    orderLineError(kg, loadingStock ? 'Ingresá una cantidad en kg.' : 'Ingresá una cantidad en kg mayor que cero.');
   }
   return {productId: state.products[preferred.index].id, quantity};
 }
@@ -1446,10 +1471,11 @@ orderDialog.addEventListener('cancel', e => {
 });
 $('#order-form').onsubmit = e => {
   e.preventDefault();
+  if (changingSession) return;
   try {
     const lines = Array.from(orderLines.children, readOrderLine).filter(Boolean);
     if (loadingStock) {
-      commitGrid(addCurrentStock(state, lines), 'Stock actual guardado');
+      commitGrid(replaceCurrentStock(state, lines), 'Stock actual actualizado');
       orderDialog.close();
       notice();
       render();
@@ -1472,6 +1498,44 @@ $('#order-form').onsubmit = e => {
     $(isNew ? '#load-order' : `[data-view-order="${index}"]`).focus();
   } catch (err) {
     orderError.textContent = err.message;
+  }
+};
+
+const stockAdjustmentDialog = $('#stock-adjustment-dialog');
+const stockAdjustmentForm = $('#stock-adjustment-form');
+const stockAdjustmentQuantity = $('#stock-adjustment-quantity');
+const stockAdjustmentError = $('#stock-adjustment-error');
+
+function openStockAdjustment(productId) {
+  const {name, stock} = state.products.find(({id}) => id === productId);
+  stockAdjustmentForm.reset();
+  stockAdjustmentForm.dataset.productId = productId;
+  $('#stock-adjustment-product').textContent = `${name} · ${preciseKg.format(stock)} kg`;
+  stockAdjustmentQuantity.removeAttribute('aria-invalid');
+  stockAdjustmentError.textContent = '';
+  stockAdjustmentDialog.showModal();
+}
+
+$('#cancel-stock-adjustment').onclick = () => stockAdjustmentDialog.close();
+stockAdjustmentQuantity.oninput = () => {
+  stockAdjustmentQuantity.removeAttribute('aria-invalid');
+  stockAdjustmentError.textContent = '';
+};
+stockAdjustmentForm.onsubmit = e => {
+  e.preventDefault();
+  if (changingSession) return;
+  const productId = Number(stockAdjustmentForm.dataset.productId);
+  try {
+    const quantity = numeric(stockAdjustmentQuantity.value, true);
+    commitGrid(addCurrentStock(state, [{productId, quantity}]), 'Stock actual ajustado');
+    stockAdjustmentDialog.close();
+    notice();
+    render();
+    $(`[data-adjust-stock="${productId}"]`).focus({preventScroll: true});
+  } catch (err) {
+    stockAdjustmentQuantity.setAttribute('aria-invalid', 'true');
+    stockAdjustmentError.textContent = err.message;
+    stockAdjustmentQuantity.focus();
   }
 };
 

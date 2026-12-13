@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,rebuildOrderGrid,addCurrentStock,productLots,productionDate,startProduction} from './src/model.mjs';
+import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,rebuildOrderGrid,addCurrentStock,replaceCurrentStock,productLots,productionDate,startProduction} from './src/model.mjs';
 const originalSeed = JSON.parse(fs.readFileSync(new URL('./src/seed.json', import.meta.url)));
 const seed = validate(originalSeed);
 const c = calculate(seed);
@@ -137,6 +137,13 @@ assert.deepEqual(rebuildOrderGrid(newStock, savedOrders), newStock);
 assert.deepEqual(addCurrentStock(newStock, []), newStock);
 const stockAfterReload = restorePlanning(JSON.parse(JSON.stringify(newStock))).planning;
 assert.equal(stockFor(addCurrentStock(stockAfterReload, stockLines.slice(0, 1)), 2), 21);
+
+const replacement = validate(replaceCurrentStock(newStock, stockLines));
+assert.deepEqual(replacement.products.map(({id, stock}) => [id, stock]),
+  newStock.products.map(({id}) => [id, id === 2 ? 8 : 0]));
+assert.deepEqual(replacement.products.map(({stock, ...product}) => product),
+  newStock.products.map(({stock, ...product}) => product));
+assert.ok(replaceCurrentStock(replacement, []).products.every(({stock}) => stock === 0));
 
 const emptyGrid = rebuildOrderGrid(blendFixture, []);
 const withdrawal = addCurrentStock(emptyGrid, [{productId: 2, quantity: -3}]);

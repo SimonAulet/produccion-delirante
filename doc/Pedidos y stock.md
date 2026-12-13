@@ -10,9 +10,11 @@ Los casilleros decimales aceptan punto o coma. Al salir del campo, `12,5` queda 
 
 ## Pedidos y stock
 
-La pestaña muestra los pedidos guardados y el peso total de cada uno. Cada pedido tiene un nombre y renglones con un café o blend y su cantidad en kg. **+ Cargar pedido** abre el editor y **Agregar pedido** guarda el pedido en la lista. El buscador muestra sugerencias que se pueden elegir con **Tab** o con un clic. Desde el campo de kg, **Tab** abre otro renglón.
+La pestaña muestra los pedidos guardados y el peso total de cada uno. Cada pedido tiene un nombre y renglones con un café o blend y su cantidad en kg. **Cargar pedido** abre el editor y **Agregar pedido** guarda el pedido en la lista. El buscador muestra sugerencias que se pueden elegir con **Tab** o con un clic. Desde el campo de kg, **Tab** abre otro renglón.
 
 Al abrir un pedido guardado se ven sus renglones y las opciones **Editar pedido** y **Borrar**. **Guardar pedido** aplica las ediciones al pedido abierto. **Limpiar pedidos** borra toda la lista tras confirmar.
+
+**Actualizar stock** abre la misma carga que en **Stock actual**. **Imprimir pedidos** e **Imprimir etiquetas** abren el aviso **Falta implementar**.
 
 **Ver totales** muestra los blends primero, una columna por pedido y ambos stocks por producto. Las cantidades de los pedidos se pueden editar o pegar desde una planilla. Una celda vacía vale cero. **+ Agregar columna vacía** agrega una columna manual y **×** quita la columna correspondiente. Las ediciones directas en la grilla actualizan el cálculo de tueste.
 
@@ -22,9 +24,9 @@ Al agregar, editar o borrar pedidos guardados, aparece el aviso **Totales de ped
 
 La pestaña muestra los kg de café tostado disponibles por producto. Editar una celda fija el saldo de ese producto y lo guarda automáticamente. Una celda vacía vale cero. **Vaciar** deja en cero todos los saldos de esta pestaña.
 
-**Ingresar stock** abre una ventana con el mismo buscador de cafés y blends que los pedidos. **Guardar** suma los kg de todos los renglones al saldo de cada producto. Los productos omitidos conservan su saldo. Si Brasil tiene 10 kg y la carga incluye dos renglones de Brasil, uno de 3 kg y otro de 5 kg, el saldo queda en **18 kg**. Si el producto parte de cero, el saldo queda en **8 kg**.
+**Actualizar stock** abre una ventana con el mismo buscador de cafés y blends que los pedidos. **Guardar** reemplaza todo el stock actual con las cantidades ingresadas. Si Brasil aparece en dos renglones de 3 kg y 5 kg, queda en **8 kg**. Los productos omitidos quedan en cero. Guardar la carga vacía deja todo el stock actual en cero.
 
-**Stock actual** admite saldos negativos en la grilla. En **Ingresar stock**, una cantidad negativa descuenta kg del saldo. Si Brasil tiene 10 kg y se ingresan `-3`, queda en 7 kg. Si el saldo queda en `-3`, el cálculo de tueste incluye 3 kg para cubrir ese faltante.
+El botón **+**, junto al saldo de cada producto, aplica un ajuste a ese saldo. Si Brasil tiene 12 kg, un ajuste de `1.3` lo deja en 13,3 kg y uno de `-2` lo deja en 10 kg. **Stock actual** admite saldos negativos. Si el saldo queda en `-3`, el cálculo de tueste incluye 3 kg para cubrir ese faltante.
 
 ## Stock necesario
 

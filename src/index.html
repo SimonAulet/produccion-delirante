@@ -89,7 +89,7 @@
         <label for="order-name">Nombre del pedido</label>
         <input id="order-name" maxlength="100" required autocomplete="off">
       </div>
-      <p id="stock-entry-hint" hidden>Al guardar, los kg ingresados se suman al stock actual de cada producto. Ingresá un número negativo para descontar stock.</p>
+      <p id="stock-entry-hint" hidden>Al guardar, los kg ingresados reemplazan todo el stock actual. Los productos que dejes afuera quedan en cero.</p>
       <p id="order-keys">Escribí para buscar. Usá Tab para elegir la sugerencia y pasar a los kg. Después, Tab abre otro renglón.</p>
       <div class="order-line-labels" aria-hidden="true"><span>Café o blend</span><span>Kg</span></div>
       <div id="order-lines"></div>
@@ -100,6 +100,18 @@
         <button type="button" id="add-order-line">+ Agregar renglón</button>
         <div class="actions"><button type="button" id="cancel-order">Cancelar</button><button id="submit-order" class="primary" type="submit">Agregar pedido</button></div>
       </div>
+    </div>
+  </form>
+</dialog>
+<dialog id="stock-adjustment-dialog" aria-labelledby="stock-adjustment-title" aria-describedby="stock-adjustment-product">
+  <form id="stock-adjustment-form" method="dialog">
+    <h2 id="stock-adjustment-title">Ajustar stock</h2>
+    <p id="stock-adjustment-product"></p>
+    <label>Ajuste en kg<input id="stock-adjustment-quantity" inputmode="decimal" autocomplete="off" required autofocus></label>
+    <p id="stock-adjustment-error" role="alert"></p>
+    <div class="actions">
+      <button id="cancel-stock-adjustment" type="button">Cancelar</button>
+      <button class="primary" type="submit">Guardar ajuste</button>
     </div>
   </form>
 </dialog>
