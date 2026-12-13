@@ -13,7 +13,15 @@ close(calculate(added).origins[0].roasted,84.1);close(calculate(added).origins[0
 const covered=structuredClone(seed);covered.products.forEach(p=>p.stock=1000);close(calculate(covered).totals.green,0);
 const invalid=structuredClone(seed);invalid.products[0].components[0].share=.6;assert.throws(()=>validate(invalid),/100/);
 const bad=structuredClone(seed);bad.origins[0].loss=1;assert.throws(()=>validate(bad));bad.origins[0].loss=.1;bad.origins[0].batch=0;assert.throws(()=>validate(bad));
-assert.equal(numeric('15,4'),15.4);assert.equal(numeric(''),0);assert.throws(()=>numeric('-2'));assert.throws(()=>numeric('1.000,5'));
+assert.equal(numeric(''), 0);
+assert.equal(numeric('15,4'), 15.4);
+assert.equal(numeric('23.'), 23);
+assert.equal(numeric('23,'), 23);
+assert.equal(numeric('-3,5', true), -3.5);
+assert.equal(numeric('-3.', true), -3);
+assert.throws(() => numeric('-2'), {message: 'Formato inválido'});
+assert.throws(() => numeric('-', true), {message: 'Formato inválido'});
+assert.throws(() => numeric('1.000,5'), {message: 'Formato inválido'});
 assert.deepEqual(validate(JSON.parse(JSON.stringify(seed))),seed);
 
 const blendFixture = structuredClone(seed);
@@ -129,6 +137,15 @@ assert.deepEqual(rebuildOrderGrid(newStock, savedOrders), newStock);
 assert.deepEqual(addCurrentStock(newStock, []), newStock);
 const stockAfterReload = restorePlanning(JSON.parse(JSON.stringify(newStock))).planning;
 assert.equal(stockFor(addCurrentStock(stockAfterReload, stockLines.slice(0, 1)), 2), 21);
+
+const emptyGrid = rebuildOrderGrid(blendFixture, []);
+const withdrawal = addCurrentStock(emptyGrid, [{productId: 2, quantity: -3}]);
+assert.equal(stockFor(withdrawal, 2), 7);
+const overdrawn = addCurrentStock(withdrawal, [{productId: 2, quantity: -10}]);
+const restoredWithdrawal = restorePlanning(JSON.parse(JSON.stringify(overdrawn))).planning;
+assert.equal(stockFor(restoredWithdrawal, 2), -3);
+assert.equal(calculateRoast(restoredWithdrawal).coffees[0].roasted, 3);
+assert.throws(() => validateOrders([{name: 'Pedido negativo', lines: [{productId: 2, quantity: -3}]}], emptyGrid));
 
 const live = calculateRoast(seed).coffees;
 const initialPlan = suggestRoastPlan(live);

@@ -1,7 +1,9 @@
-export function numeric(text) {
+export function numeric(text, allowNegative = false) {
   const s = String(text).trim();
   if (!s) return 0;
-  if (!/^\d+(?:[.,]\d+)?$/.test(s)) throw new Error('Ingresá un número positivo o cero, sin separadores de miles.');
+  if (!/^-?\d+(?:[.,]\d*)?$/.test(s) || (!allowNegative && s.startsWith('-'))) {
+    throw new Error('Formato inválido');
+  }
   const n = Number(s.replace(',', '.'));
   if (!Number.isFinite(n)) throw new Error('La cantidad es demasiado grande.');
   return n;
@@ -109,7 +111,7 @@ export function validate(s) {
       throw new Error('El listado de productos contiene referencias inválidas.');
     }
     productIds.add(id);
-    if (!nonnegative(stock) || !nonnegative(target) || !Array.isArray(orders) || orders.length !== destinations.length || !orders.every(nonnegative)) {
+    if (!Number.isFinite(stock) || !nonnegative(target) || !Array.isArray(orders) || orders.length !== destinations.length || !orders.every(nonnegative)) {
       throw new Error(`${name}: revisá stock y pedidos.`);
     }
     const orderData = {id, name, stock, target, orders};

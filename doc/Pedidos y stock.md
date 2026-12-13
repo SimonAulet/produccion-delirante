@@ -6,6 +6,8 @@ El servidor local guarda la planificación en su base D1. **Exportar respaldo** 
 
 La planificación abre en la jornada de hoy según la hora de Buenos Aires. Al cambiar de fecha, o al confirmar **Reiniciar producción**, la jornada anterior queda disponible en **Historial**. La nueva jornada empieza con los pedidos vacíos, el stock actual en cero, los lotes con la fecha de hoy y el número vacío, y el plan de tueste regenerado con el stock necesario vigente. Al avanzar a otra jornada se descartan las ediciones de formularios que todavía estén sin guardar.
 
+Los casilleros decimales aceptan punto o coma. Al salir del campo, `12,5` queda escrito como `12.5`, y `23.` o `23,` quedan como `23`. Los valores inválidos se marcan en rojo con el aviso **Formato inválido**. Los casilleros de la grilla guardan los cambios válidos al salir del campo.
+
 ## Pedidos y stock
 
 La pestaña muestra los pedidos guardados y el peso total de cada uno. Cada pedido tiene un nombre y renglones con un café o blend y su cantidad en kg. **+ Cargar pedido** abre el editor y **Agregar pedido** guarda el pedido en la lista. El buscador muestra sugerencias que se pueden elegir con **Tab** o con un clic. Desde el campo de kg, **Tab** abre otro renglón.
@@ -21,6 +23,8 @@ Al agregar, editar o borrar pedidos guardados, aparece el aviso **Totales de ped
 La pestaña muestra los kg de café tostado disponibles por producto. Editar una celda fija el saldo de ese producto y lo guarda automáticamente. Una celda vacía vale cero. **Vaciar** deja en cero todos los saldos de esta pestaña.
 
 **Ingresar stock** abre una ventana con el mismo buscador de cafés y blends que los pedidos. **Guardar** suma los kg de todos los renglones al saldo de cada producto. Los productos omitidos conservan su saldo. Si Brasil tiene 10 kg y la carga incluye dos renglones de Brasil, uno de 3 kg y otro de 5 kg, el saldo queda en **18 kg**. Si el producto parte de cero, el saldo queda en **8 kg**.
+
+**Stock actual** admite saldos negativos en la grilla. En **Ingresar stock**, una cantidad negativa descuenta kg del saldo. Si Brasil tiene 10 kg y se ingresan `-3`, queda en 7 kg. Si el saldo queda en `-3`, el cálculo de tueste incluye 3 kg para cubrir ese faltante.
 
 ## Stock necesario
 

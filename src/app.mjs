@@ -4,10 +4,12 @@ const $ = s => document.querySelector(s);
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
 const signedKg = new Intl.NumberFormat('es-AR', {maximumFractionDigits: 2, signDisplay: 'exceptZero'});
 const preciseKg = new Intl.NumberFormat('es-AR', {useGrouping: false, maximumSignificantDigits: 21});
+const preciseDecimal = new Intl.NumberFormat('en-US', {useGrouping: false, maximumSignificantDigits: 21});
 const planningTimeZone = 'America/Argentina/Buenos_Aires';
 const planningDate = new Intl.DateTimeFormat('es-AR', {dateStyle: 'medium', timeZone: planningTimeZone});
 const historyTime = new Intl.DateTimeFormat('es-AR', {timeStyle: 'medium', timeZone: planningTimeZone});
-const raw = n => n === 0 ? '' : Number(n.toPrecision(12)).toLocaleString('es-AR', {useGrouping: false, maximumFractionDigits: 12});
+const raw = n => n === 0 ? '' : Number(n.toPrecision(12)).toLocaleString('en-US', {useGrouping: false, maximumFractionDigits: 12});
+const decimalText = value => value.trim().replace(',', '.').replace(/\.$/, '');
 const esc = x => String(x).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 let state, roastPlan, liveRoast, orders, totalsStale, roastPlanStale, draft, tab = 'pedidos', dirty = false;
 let totalsOpen = false;
@@ -650,16 +652,23 @@ function editRoastCard(el) {
   refreshNavigation();
 }
 
+function editContentField(el, edit) {
+  try {
+    edit();
+    el.removeAttribute('aria-invalid');
+    if (!hasInvalid()) notice();
+  } catch (err) {
+    el.setAttribute('aria-invalid', 'true');
+    notice(err.message);
+  }
+}
+
 $('#content').addEventListener('input', e => {
   const el = e.target;
   if (!el.matches('input')) return;
-  try {
+  editContentField(el, () => {
     if (el.dataset.row !== undefined) {
-      const next = structuredClone(state);
-      const product = gridProducts(next.products)[Number(el.dataset.row)];
-      setCell(product, Number(el.dataset.col), numeric(el.value));
-      commitGrid(next);
-      refreshGrid();
+      if (tab !== 'stock' || el.value.trim() !== '-') numeric(el.value, tab === 'stock');
     } else if (el.dataset.roastBatches !== undefined) {
       editRoastCard(el);
     } else if (tab === 'roast-lots') {
@@ -667,12 +676,22 @@ $('#content').addEventListener('input', e => {
     } else {
       editConfig(el);
     }
-    el.removeAttribute('aria-invalid');
-    if (!hasInvalid()) notice();
-  } catch (err) {
-    el.setAttribute('aria-invalid', 'true');
-    notice(err.message);
-  }
+  });
+});
+
+$('#content').addEventListener('focusout', e => {
+  const el = e.target;
+  if (el.dataset.row === undefined || el.value === el.defaultValue) return;
+  editContentField(el, () => {
+    const value = numeric(el.value, tab === 'stock');
+    const next = structuredClone(state);
+    const product = gridProducts(next.products)[Number(el.dataset.row)];
+    setCell(product, Number(el.dataset.col), value);
+    commitGrid(next);
+    el.value = decimalText(el.value);
+    el.defaultValue = el.value;
+    refreshGrid();
+  });
 });
 
 $('#content').addEventListener('change', e => {
@@ -703,6 +722,13 @@ $('#content').addEventListener('change', e => {
   $(`[data-select-coffee][data-blend="${blend}"][data-component="${component}"]`).focus();
 });
 
+document.addEventListener('focusout', e => {
+  const field = e.target;
+  if (field.matches('input[inputmode="decimal"]:not([aria-invalid="true"])')) {
+    field.value = decimalText(field.value);
+  }
+});
+
 $('#content').addEventListener('paste', e => {
   const el = e.target;
   if (el.dataset.row === undefined) return;
@@ -710,7 +736,8 @@ $('#content').addEventListener('paste', e => {
   if (!/[\t\n\r]/.test(text)) return;
   e.preventDefault();
   try {
-    const rows = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').map(r => r.split('\t').map(numeric));
+    const rows = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n')
+      .map(r => r.split('\t').map(value => numeric(value, tab === 'stock')));
     const row = Number(el.dataset.row), col = Number(el.dataset.col);
     const width = tab === 'pedidos' ? state.destinations.length : 1;
     if (row + rows.length > state.products.length || rows.some(values => col + values.length > width)) {
@@ -724,7 +751,7 @@ $('#content').addEventListener('paste', e => {
     render();
     $(`[data-row="${row}"][data-col="${col}"]`).focus();
   } catch (err) {
-    notice('No se pegó el bloque: ' + err.message);
+    notice(err.message);
   }
 });
 
@@ -743,6 +770,8 @@ $('#content').addEventListener('keydown', e => {
   if (target) {
     target.focus();
     target.select();
+  } else if (e.key === 'Enter') {
+    el.blur();
   }
 });
 
@@ -1014,7 +1043,7 @@ function addOrderLine(name = '', quantity = null) {
           role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="order-options-${id}" aria-describedby="order-keys">
         <ul class="order-options" id="order-options-${id}" role="listbox" aria-label="Cafés y blends" hidden></ul>
       </div>
-      <input data-order-kg inputmode="decimal" autocomplete="off" aria-label="Cantidad en kg" value="${quantity === null ? '' : preciseKg.format(quantity)}">
+      <input data-order-kg inputmode="decimal" autocomplete="off" aria-label="Cantidad en kg" value="${quantity === null ? '' : preciseDecimal.format(quantity)}">
       <button type="button" class="remove" data-remove-order-line aria-label="Quitar renglón" title="Quitar renglón">×</button>
     </div>`);
   return orderLines.lastElementChild.querySelector('[data-order-product]');
@@ -1125,12 +1154,23 @@ function readOrderLine(row) {
   if (!preferred) orderLineError(search, 'Elegí un café o blend de la lista.');
   let quantity;
   try {
-    quantity = numeric(kg.value);
+    quantity = numeric(kg.value, loadingStock);
   } catch (err) {
     orderLineError(kg, err.message);
   }
-  if (quantity === 0) orderLineError(kg, 'Ingresá una cantidad en kg mayor que cero.');
+  if (quantity === 0) {
+    orderLineError(kg, loadingStock ? 'Ingresá una cantidad en kg distinta de cero.' : 'Ingresá una cantidad en kg mayor que cero.');
+  }
   return {productId: state.products[preferred.index].id, quantity};
+}
+
+function checkOrderQuantity(field) {
+  try {
+    numeric(field.value, loadingStock);
+  } catch (err) {
+    field.setAttribute('aria-invalid', 'true');
+    orderError.textContent = err.message;
+  }
 }
 
 orderLines.addEventListener('focusin', e => {
@@ -1139,12 +1179,18 @@ orderLines.addEventListener('focusin', e => {
 
 orderLines.addEventListener('focusout', e => {
   if (e.target.matches('[data-order-product]')) closeOrderOptions(e.target);
+  else if (e.target.matches('[data-order-kg]')) checkOrderQuantity(e.target);
 });
 
 orderLines.addEventListener('input', e => {
-  e.target.removeAttribute('aria-invalid');
+  const field = e.target;
+  field.removeAttribute('aria-invalid');
   orderError.textContent = '';
-  if (e.target.matches('[data-order-product]')) showOrderOptions(e.target);
+  if (field.matches('[data-order-product]')) {
+    showOrderOptions(field);
+  } else if (field.matches('[data-order-kg]') && (!loadingStock || field.value.trim() !== '-')) {
+    checkOrderQuantity(field);
+  }
 });
 
 orderLines.addEventListener('mousedown', e => {
@@ -1295,7 +1341,9 @@ $('#restart-production').onclick = () => {
 };
 
 window.addEventListener('beforeunload', e => {
-  if (dirty || hasInvalid() || pendingSaves || saveError) {
+  const cell = document.activeElement;
+  const gridEdit = cell?.matches('#content input[data-row]') && cell.value !== cell.defaultValue;
+  if (dirty || gridEdit || hasInvalid() || pendingSaves || saveError) {
     e.preventDefault();
     e.returnValue = '';
   }
