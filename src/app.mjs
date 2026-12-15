@@ -376,7 +376,7 @@ function roastView() {
 }
 
 function roastLabelsView() {
-  const columns = [['coffee1', 'Café 1'], ['coffee2', 'Café 2'], ['date', 'Fecha'], ['lot', 'Lote']];
+  const columns = [['coffee1', 'Línea 1'], ['coffee2', 'Línea 2'], ['date', 'Fecha'], ['lot', 'Lote']];
   const rows = roastLabels.map((row, index) => `<tr>
     ${columns.map(([field, label]) => `<td><input value="${esc(row[field])}" autocomplete="off"
       data-label-row="${index}" data-label-field="${field}" aria-label="${label}, etiqueta ${index + 1}"></td>`).join('')}
@@ -384,7 +384,7 @@ function roastLabelsView() {
   </tr>`).join('');
   return `<section class="panel roast-print-panel" aria-labelledby="roast-labels-title">
     <div class="panel-head">
-      <h3 id="roast-labels-title">Impresión Etiquetas</h3>
+      <h3 id="roast-labels-title">Etiquetas</h3>
       <div class="actions">
         <button id="add-roast-label" type="button">+ Agregar fila</button>
         <button class="primary" type="button" data-print-roast="labels"${rows ? '' : ' disabled'}>Imprimir</button>
@@ -411,7 +411,7 @@ function roastProductionView() {
   </tr>`).join('');
   return `<section class="panel roast-print-panel" aria-labelledby="roast-production-title">
     <div class="panel-head">
-      <h3 id="roast-production-title">Impresión Producción</h3>
+      <h3 id="roast-production-title">Producción</h3>
       <div class="actions">
         <button id="add-roast-production" type="button">+ Agregar fila</button>
         <button class="primary" type="button" data-print-roast="production"${rows ? '' : ' disabled'}>Imprimir</button>

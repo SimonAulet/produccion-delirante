@@ -9,9 +9,9 @@
 
 **Regenerar** reconstruye el ticket y las etiquetas a partir de las bachas del plan vigente. Toma la fecha y el número del lote **General** y reemplaza los cambios hechos en las impresiones.
 
-**Impresión Producción** permite editar fecha y lote, y agregar, editar o quitar filas. El ticket tiene **72 mm de ancho**, muestra la carga de verde junto al café y suma las bachas al pie. El marco de rayitas marca el final para el corte de la Epson.
+**Producción** permite editar fecha y lote, y agregar, editar o quitar filas. El ticket tiene **72 mm de ancho**, muestra la carga de verde junto al café y suma las bachas al pie. El marco de rayitas marca el final para el corte de la Epson.
 
-**Impresión Etiquetas** permite agregar, editar o quitar filas. Genera una por bacha. El PDF usa letra de tamaño fijo y páginas de **107 × 30 mm**. Imprimilo a **Tamaño real (100 %)**.
+**Etiquetas** permite editar el texto de **Línea 1** y **Línea 2**, y agregar o quitar filas. Genera una etiqueta por bacha. El PDF usa letra de tamaño fijo y páginas de **107 × 30 mm**. Imprimilo a **Tamaño real (100 %)**.
 
 El cálculo usa primero el stock de cada blend para cubrir sus pedidos, incluido **Stock tostador**. El faltante del blend se reparte entre sus cafés según la receta. Para cada café, se suman esas cantidades y los pedidos directos, incluido **Stock tostador**, y se descuenta el stock tostado disponible una sola vez.
 
