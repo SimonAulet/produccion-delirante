@@ -151,6 +151,10 @@ function orderWeight(order) {
   return order.lines.reduce((sum, line) => sum + orderLineWeight(line), 0);
 }
 
+function roasterStockKg() {
+  return state.products.reduce((sum, {target}) => sum + target, 0);
+}
+
 function orderLineQuantity({quantity, kind}) {
   return `${preciseKg.format(quantity)} ${kind === 'bulk' ? 'kg' : quantity === 1 ? 'unidad' : 'unidades'}`;
 }
@@ -172,12 +176,12 @@ function refreshSummary() {
     return;
   }
   if (!inOrders) return;
-  const orderedKg = orders.reduce((sum, order) => sum + orderWeight(order), 0);
+  const orderedKg = orders.reduce((sum, order) => sum + orderWeight(order), roasterStockKg());
   const stockKg = state.products.reduce((sum, {stock}) => sum + stock, 0);
-  $('#summary-count').textContent = fmt(orders.length);
+  $('#summary-count').textContent = fmt(orders.length + 1);
   $('#summary-orders').textContent = orderKg.format(orderedKg);
   $('#summary-stock').textContent = fmt(stockKg);
-  $('#summary-roast').textContent = fmt(Math.max(0, orderedKg - stockKg));
+  $('#summary-roast').textContent = liveRoast ? fmt(liveRoast.totals.roasted) : '—';
 }
 
 function totalsWarning(inRoast = false) {
@@ -211,7 +215,12 @@ function ordersView() {
         </div>
       </div>
     </div>
-    ${rows ? `<ul class="order-list" role="list">${rows}</ul>` : '<p class="order-empty">Todavía no hay pedidos.</p>'}
+    <ul class="order-list" role="list">
+      <li><button id="edit-roaster-stock" type="button" class="order-row">
+        <span>Stock tostador</span><strong id="roaster-stock-order-weight">${orderKg.format(roasterStockKg())} kg</strong>
+      </button></li>
+      ${rows}
+    </ul>
   </section>
   <div class="totals-toolbar">
     <button id="toggle-order-totals" aria-expanded="${totalsOpen}" aria-controls="order-totals">${totalsOpen ? 'Ocultar totales' : 'Ver totales'}</button>
@@ -227,16 +236,22 @@ function orderGrid() {
   const products = gridProducts();
   const balances = orderBalances({products});
   const destinations = state.destinations.map((d, j) =>
-    `<th>${esc(d)}<button class="remove" data-remove="${j}" aria-label="Quitar destino ${esc(d)}" title="Quitar destino">×</button></th>`
+    `<th scope="col">${esc(d)}<button class="remove" data-remove="${j}" aria-label="Quitar destino ${esc(d)}" title="Quitar destino">×</button></th>`
   ).join('');
-  const rows = products.map((p, i) => `<tr>
-    <td>${esc(p.name)}</td>
-    <td>${fmt(p.stock)}</td><td>${fmt(p.target)}</td>
-    ${p.orders.map((v, j) =>
-      `<td>${input(v, `data-row="${i}" data-col="${j}"`, `${p.name}, ${state.destinations[j]}`)}</td>`
-    ).join('')}
+  const balanceRows = products.map((p, i) => `<tr>
+    <th scope="row"><span title="${esc(p.name)}">${esc(p.name)}</span></th>
+    <td>${fmt(p.stock)}</td>
+    <td id="direct-${i}">${fmt(balances[i].direct)}</td>
+    <td id="blends-${i}">${fmt(balances[i].blends)}</td>
     <td class="computed" id="need-${i}">${fmt(balances[i].need)}</td>
     <td class="surplus" id="surplus-${i}">${balances[i].surplus ? fmt(balances[i].surplus) : '—'}</td>
+  </tr>`).join('');
+  const orderRows = products.map((p, i) => `<tr>
+    <th class="orders-product" scope="row"><span title="${esc(p.name)}">${esc(p.name)}</span></th>
+    <td>${input(p.target, `data-row="${i}" data-col="0"`, `${p.name}, Stock tostador`)}</td>
+    ${p.orders.map((v, j) =>
+      `<td>${input(v, `data-row="${i}" data-col="${j + 1}"`, `${p.name}, ${state.destinations[j]}`)}</td>`
+    ).join('')}
   </tr>`).join('');
   return `
     <div class="panel">
@@ -247,11 +262,24 @@ function orderGrid() {
           <button id="regenerate-orders" class="warning-action" type="button" data-regenerate="base">Regenerar</button>
         </div>
       </div>
-      <div class="table-wrap"><table id="orders-table">
-      <thead><tr><th>Café o blend</th><th>Stock actual</th><th>Stock necesario</th>${destinations}<th>Falta producir</th><th>Excedente</th></tr></thead>
-        <tbody>${rows || `<tr><td colspan="${state.destinations.length + 5}">Agregá cafés o blends desde Configuración.</td></tr>`}</tbody>
-      </table></div>
-      <div class="hint">Stock necesario = cantidad que querés conservar después de cubrir los pedidos. Usá Tab o Enter para navegar y pegá bloques numéricos desde la planilla.</div>
+      ${products.length ? `<div class="order-grid">
+        <table class="order-balances" aria-label="Stock y producción por café o blend">
+          <thead><tr>
+            <th scope="col">Café o blend</th><th scope="col">Stock actual</th>
+            <th scope="col" aria-label="Stock necesario directo"><span>Stock necesario </span>directo</th>
+            <th scope="col" aria-label="Stock necesario blends"><span>Stock necesario </span>blends</th>
+            <th scope="col">Falta producir</th><th scope="col">Excedente</th>
+          </tr></thead>
+          <tbody>${balanceRows}</tbody>
+        </table>
+        <div class="order-columns" tabindex="0" role="region" aria-label="Pedidos por café o blend">
+          <table id="orders-table">
+            <thead><tr><th class="orders-product" scope="col">Café o blend</th><th scope="col">Stock tostador</th>${destinations}</tr></thead>
+            <tbody>${orderRows}</tbody>
+          </table>
+        </div>
+      </div>` : '<p class="config-empty">Agregá cafés o blends desde Configuración.</p>'}
+      <div class="hint">Usá Tab o Enter para navegar. Podés pegar bloques numéricos en las columnas de pedidos.</div>
     </div>`;
 }
 
@@ -261,8 +289,8 @@ function updateStockButton(primary = false) {
 
 function stockView() {
   const current = tab === 'stock';
-  const title = current ? 'Stock actual' : 'Stock necesario';
-  const hint = current ? 'Café tostado disponible, en kg.' : 'Kg de café tostado que querés conservar después de cubrir los pedidos.';
+  const title = current ? 'Stock actual' : 'Stock tostador';
+  const hint = current ? 'Café tostado disponible, en kg.' : 'Primer pedido de la jornada. Los kg se guardan al salir de cada celda y pasan a la jornada siguiente.';
   const products = gridProducts();
   const rows = products.map((product, row) => {
     const field = input(product[tab], `data-row="${row}" data-col="0"`, `${product.name}, ${title}`);
@@ -277,9 +305,9 @@ function stockView() {
   return `<section class="panel stock-panel" aria-labelledby="stock-heading">
     <div class="panel-head">
       <div><h2 id="stock-heading">${title}</h2><p>${hint}</p></div>
-      ${rows ? `<div class="actions">
-        ${current ? updateStockButton(true) : ''}
-        <button id="clear-stock" class="clear-action" type="button" aria-label="Vaciar ${title.toLowerCase()}">Vaciar</button>
+      ${rows && current ? `<div class="actions">
+        ${updateStockButton(true)}
+        <button id="clear-stock" class="clear-action" type="button" aria-label="Vaciar stock actual">Vaciar</button>
       </div>` : ''}
     </div>
     ${rows ? `<div class="table-wrap"><table>
@@ -668,7 +696,7 @@ function historyDetails({snapshot}) {
   return `<h3>Pedidos</h3>${orderEntries || '<p>Sin pedidos.</p>'}
     <h3>Stock por café o blend</h3>
     <div class="table-wrap"><table>
-      <thead><tr><th>Café o blend</th><th>Stock actual · kg</th><th>Stock necesario · kg</th></tr></thead>
+      <thead><tr><th>Café o blend</th><th>Stock actual · kg</th><th>Stock tostador · kg</th></tr></thead>
       <tbody>${gridProducts(planning.products).map(({name, stock, target}) => `<tr><td>${esc(name)}</td><td>${fmt(stock)}</td><td>${fmt(target)}</td></tr>`).join('')}</tbody>
     </table></div>
     <h3>Lotes</h3>
@@ -740,6 +768,7 @@ function configView() {
 }
 
 function render() {
+  const orderScroll = $('.order-columns')?.scrollLeft;
   const calculation = $('#roast-calculation');
   if (calculation) roastCalculationOpen = calculation.open;
   try {
@@ -759,6 +788,8 @@ function render() {
   } else {
     $('#content').innerHTML = tab === 'pedidos' ? ordersView() : configTabs.includes(tab) ? configView() : stockView();
   }
+  const orderColumns = $('.order-columns');
+  if (orderColumns && orderScroll) orderColumns.scrollLeft = orderScroll;
   refreshSummary();
   refreshNavigation();
 }
@@ -783,15 +814,19 @@ function refreshGrid() {
   refreshSummary();
   refreshNavigation();
   if (tab !== 'pedidos') return;
+  $('#roaster-stock-order-weight').textContent = `${orderKg.format(roasterStockKg())} kg`;
   const balances = orderBalances({products: gridProducts()});
-  balances.forEach(({need, surplus}, index) => {
+  balances.forEach(({direct, blends, need, surplus}, index) => {
+    $(`#direct-${index}`).textContent = fmt(direct);
+    $(`#blends-${index}`).textContent = fmt(blends);
     $(`#need-${index}`).textContent = fmt(need);
     $(`#surplus-${index}`).textContent = surplus ? fmt(surplus) : '—';
   });
 }
 
 function setCell(product, col, value) {
-  if (tab === 'pedidos') product.orders[col] = value;
+  if (tab === 'pedidos' && col === 0) product.target = value;
+  else if (tab === 'pedidos') product.orders[col - 1] = value;
   else product[tab] = value;
 }
 
@@ -1001,7 +1036,7 @@ $('#content').addEventListener('paste', e => {
     const rows = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n')
       .map(r => r.split('\t').map(value => numeric(value, tab === 'stock')));
     const row = Number(el.dataset.row), col = Number(el.dataset.col);
-    const width = tab === 'pedidos' ? state.destinations.length : 1;
+    const width = tab === 'pedidos' ? state.destinations.length + 1 : 1;
     if (row + rows.length > state.products.length || rows.some(values => col + values.length > width)) {
       throw new Error('El bloque excede la grilla editable.');
     }
@@ -1249,16 +1284,18 @@ $('#content').addEventListener('click', async e => {
       openOrderDialog();
     } else if (b.id === 'load-stock') {
       openOrderDialog({stock: true});
+    } else if (b.id === 'edit-roaster-stock') {
+      go('target');
+      if (tab === 'target') $('#content input[data-row="0"]')?.focus();
     } else if (b.dataset.adjustStock !== undefined) {
       openStockAdjustment(Number(b.dataset.adjustStock));
     } else if (b.id === 'clear-stock') {
-      const next = {...state, products: state.products.map(product => ({...product, [tab]: 0}))};
-      commitGrid(next, tab === 'stock' ? 'Stock actual vaciado' : 'Stock necesario vaciado');
+      commitGrid(replaceCurrentStock(state, []), 'Stock actual vaciado');
       notice();
       render();
       $('#clear-stock').focus({preventScroll: true});
     } else if (b.id === 'clear-orders') {
-      if (!confirm('¿Borrar todos los pedidos guardados?')) return;
+      if (!confirm('¿Borrar los demás pedidos y conservar Stock tostador?')) return;
       deleteOrders([], 'Pedidos borrados');
       $('#load-order').focus();
     } else if (b.dataset.viewOrder !== undefined) {
@@ -1733,7 +1770,7 @@ $('#file').onchange = async e => {
 $('#retry-d1').onclick = () => { if (session && !changingSession) void save(); };
 $('#restart-production').onclick = () => {
   const pending = dirty || hasInvalid() ? ' Se descartarán los cambios sin guardar del formulario abierto.' : '';
-  if (confirm(`La jornada actual quedará en Historial. Se vaciarán los pedidos y el stock actual, se reiniciarán los lotes y se recalculará el tueste con el stock necesario vigente.${pending} ¿Reiniciar producción?`)) {
+  if (confirm(`La jornada actual quedará en Historial. Se vaciarán los demás pedidos y el stock actual, se reiniciarán los lotes y se recalculará el tueste con el Stock tostador vigente.${pending} ¿Reiniciar producción?`)) {
     void changeSession(true);
   }
 };

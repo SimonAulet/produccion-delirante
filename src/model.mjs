@@ -336,35 +336,46 @@ export function rebuildOrderGrid(planning, orders) {
   };
 }
 
-export function orderBalances(s) {
-  return s.products.map(p => {
-    const orders = p.orders.reduce((sum, order) => sum + order, 0);
-    const balance = orders + p.target - p.stock;
-    if (!Number.isFinite(balance)) throw new Error('Las cantidades superan el rango de cálculo.');
-    return {orders, need: Math.max(0, balance), surplus: Math.max(0, -balance)};
+function productionBalances({products}) {
+  const blendNeeds = new Map();
+  const direct = products.map(({orders, target, stock}) => {
+    const ordered = orders.reduce((sum, order) => sum + order, 0);
+    const required = ordered + target;
+    if (!Number.isFinite(required - stock)) throw new Error('Las cantidades superan el rango de cálculo.');
+    return {orders: ordered, direct: required};
   });
+  products.forEach(({components, stock}, index) => {
+    if (!components) return;
+    const need = Math.max(0, direct[index].direct - stock);
+    for (const {coffeeId, share} of components) {
+      blendNeeds.set(coffeeId, (blendNeeds.get(coffeeId) ?? 0) + need * share);
+    }
+  });
+  const coffeeNeeds = new Map(blendNeeds);
+  const balances = products.map(({stock, coffeeId}, index) => {
+    const blends = blendNeeds.get(coffeeId) ?? 0;
+    const balance = direct[index].direct - stock;
+    const available = Math.max(0, -balance);
+    const missingForBlends = blends - available;
+    // Un residuo al descontar el stock con decimales no debe generar una bacha.
+    const tolerance = blends > 0 && available > 0 ? stock * Number.EPSILON * 4 : 0;
+    const need = Math.max(0, balance) + (missingForBlends > tolerance ? missingForBlends : 0);
+    const surplus = missingForBlends < -tolerance ? -missingForBlends : 0;
+    if (!Number.isFinite(need)) throw new Error('Las cantidades superan el rango de cálculo.');
+    if (coffeeId !== undefined) coffeeNeeds.set(coffeeId, need);
+    return {...direct[index], blends, need, surplus};
+  });
+  return {balances, coffeeNeeds};
+}
+
+export function orderBalances(planning) {
+  return productionBalances(planning).balances;
 }
 
 export function calculate(s) {
-  const products = orderBalances(s);
-  const blendNeeds = new Map(s.origins.map(({id}) => [id, 0]));
-  const directBalances = new Map();
-  s.products.forEach((product, index) => {
-    const {need, surplus} = products[index];
-    if (!product.components) {
-      directBalances.set(product.coffeeId, {need, surplus, stock: product.stock});
-      return;
-    }
-    for (const {coffeeId, share} of product.components) {
-      blendNeeds.set(coffeeId, blendNeeds.get(coffeeId) + need * share);
-    }
-  });
+  const {balances: products, coffeeNeeds} = productionBalances(s);
   const origins = s.origins.map(o => {
-    const {need = 0, surplus = 0, stock = 0} = directBalances.get(o.id) ?? {};
-    const missingForBlends = blendNeeds.get(o.id) - surplus;
-    // Al usar el excedente, evitá que un residuo del cálculo con decimales genere una bacha.
-    const tolerance = surplus > 0 ? stock * Number.EPSILON * 4 : 0;
-    const roasted = need + (missingForBlends <= tolerance ? 0 : missingForBlends);
+    const roasted = coffeeNeeds.get(o.id) ?? 0;
     const green = roasted / (1 - o.loss);
     return {roasted, green, batches: green / o.batch};
   });

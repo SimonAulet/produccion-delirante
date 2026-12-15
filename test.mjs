@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,orderLineWeight,rebuildOrderGrid,addCurrentStock,replaceCurrentStock,productLots,productionDate,startProduction} from './src/model.mjs';
+import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,orderLineWeight,orderBalances,rebuildOrderGrid,addCurrentStock,replaceCurrentStock,productLots,productionDate,startProduction} from './src/model.mjs';
 const originalSeed = JSON.parse(fs.readFileSync(new URL('./src/seed.json', import.meta.url)));
 const seed = validate(originalSeed);
 const c = calculate(seed);
@@ -43,8 +43,14 @@ sharedStock.products.push({
   components: [{coffeeId: 1, share: .5}, {coffeeId: 2, share: .5}], lotId: 1,
 });
 const combinedOrder = {...blendOrder, lines: [...blendOrder.lines, {productId: 12, quantity: 6}]};
-const {coffees: sharedCoffees} = calculateRoast(rebuildOrderGrid(sharedStock, [combinedOrder]));
+const sharedGrid = rebuildOrderGrid(sharedStock, [combinedOrder]);
+const {coffees: sharedCoffees} = calculateRoast(sharedGrid);
 assert.deepEqual(sharedCoffees.slice(0, 3).map(({roasted}) => roasted), [3, 5.2, .8]);
+const sharedBalances = orderBalances(sharedGrid);
+const balanceFor = productId => sharedBalances[sharedGrid.products.findIndex(({id}) => id === productId)];
+assert.deepEqual(balanceFor(1), {orders: 10, direct: 12, blends: 0, need: 8, surplus: 0});
+assert.deepEqual(balanceFor(2), {orders: 5, direct: 7, blends: 6, need: 3, surplus: 0});
+assert.deepEqual(orderBalances(rebuildOrderGrid(sharedGrid, []))[1], {orders: 0, direct: 2, blends: 0, need: 0, surplus: 8});
 
 const fractionalStock = structuredClone(blendFixture);
 fractionalStock.products.find(({id}) => id === 2).stock = .3;

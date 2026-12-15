@@ -13,7 +13,7 @@
 
 **Impresión Etiquetas** permite agregar, editar o quitar filas. Genera una por bacha. El PDF usa letra de tamaño fijo y páginas de **107 × 30 mm**. Imprimilo a **Tamaño real (100 %)**.
 
-El cálculo usa primero el stock de cada blend para cubrir sus pedidos y su stock necesario. El faltante del blend se reparte entre sus cafés según la receta. Para cada café, se suman esas cantidades, los pedidos directos y su stock necesario, y se descuenta el stock tostado disponible una sola vez.
+El cálculo usa primero el stock de cada blend para cubrir sus pedidos, incluido **Stock tostador**. El faltante del blend se reparte entre sus cafés según la receta. Para cada café, se suman esas cantidades y los pedidos directos, incluido **Stock tostador**, y se descuenta el stock tostado disponible una sola vez.
 
 ## Lotes y fechas
 
