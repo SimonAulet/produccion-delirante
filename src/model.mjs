@@ -261,6 +261,34 @@ function ordersFromGrid(planning) {
   }));
 }
 
+export function suggestOrderPrint(planning, orders) {
+  const stock = planning.products.filter(({target}) => target > 0).map(({name, target}) => ({
+    name, quantity: target, unit: 'kg',
+  }));
+  const tickets = orders.map(({name, lines}) => ({
+    name, lines: lines.map(({name, quantity, kind}) => ({name, quantity, unit: kind === 'bulk' ? 'kg' : 'un.'})),
+  }));
+  return stock.length ? [{name: 'Stock tostador', lines: stock}, ...tickets] : tickets;
+}
+
+export function validateOrderPrint(tickets) {
+  if (!Array.isArray(tickets) || tickets.length > 101) throw new Error('La tanda admite hasta 101 pedidos.');
+  return tickets.map(ticket => {
+    const {name, lines} = ticket ?? {};
+    const error = 'Revisá los nombres, cantidades y unidades de los pedidos a imprimir.';
+    if (typeof name !== 'string' || name.length > 100 || !Array.isArray(lines)) throw new Error(error);
+    return {name, lines: lines.map(line => {
+      const {name, quantity, kind} = line ?? {};
+      // Los respaldos anteriores guardaban el tipo de producto en lugar de la unidad.
+      const unit = Object.hasOwn(line ?? {}, 'unit') ? line.unit : kind === 'bulk' ? 'kg' :
+        kind === 'package' || kind === 'other' ? 'un.' : undefined;
+      if (typeof name !== 'string' || name.length > 100 || (quantity !== null && !nonnegative(quantity)) ||
+        typeof unit !== 'string' || unit.length > 100) throw new Error(error);
+      return {name, quantity, unit};
+    })};
+  });
+}
+
 export function validateOrders(orders, planning) {
   if (!Array.isArray(orders) || orders.length > 100) throw new Error('La lista admite hasta 100 pedidos.');
   validateNames(orders.map(order => order?.name), 'Pedidos');
@@ -521,6 +549,9 @@ export function restorePlanning(data) {
   const planning = validate(data);
   const hasOrders = Object.hasOwn(data, 'orders');
   const orders = validateOrders(hasOrders ? data.orders : ordersFromGrid(planning), planning);
+  const orderPrint = Object.hasOwn(data, 'orderPrint')
+    ? validateOrderPrint(data.orderPrint)
+    : suggestOrderPrint(planning, orders);
   let totalsStale = Object.hasOwn(data, 'totalsStale') ? data.totalsStale : false;
   if (typeof totalsStale !== 'boolean') throw new Error('El estado de los totales del respaldo no es válido.');
   if (hasOrders && !Object.hasOwn(data, 'totalsStale')) {
@@ -538,7 +569,7 @@ export function restorePlanning(data) {
   const roastProduction = Object.hasOwn(data, 'roastProduction')
     ? validateRoastProduction(data.roastProduction)
     : suggestRoastProduction(planning, roastPlan);
-  return {planning, orders, totalsStale, roastPlan, roastPlanStale, roastLabels, roastProduction};
+  return {planning, orders, orderPrint, totalsStale, roastPlan, roastPlanStale, roastLabels, roastProduction};
 }
 
 export function resetLots(lots, date) {
@@ -551,7 +582,7 @@ export function startProduction(previous, date) {
   planning.lots = resetLots(planning.lots, date);
   const calculation = calculateRoast(planning);
   const roastPlan = suggestRoastPlan(calculation.coffees);
-  return {...planning, orders: [], totalsStale: false, roastPlan, roastPlanStale: false,
+  return {...planning, orders: [], orderPrint: suggestOrderPrint(planning, []), totalsStale: false, roastPlan, roastPlanStale: false,
     roastLabels: suggestRoastLabels(planning, roastPlan, date),
     roastProduction: suggestRoastProduction(planning, roastPlan, date)};
 }

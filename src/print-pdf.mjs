@@ -22,7 +22,7 @@ function drawLine(page, text, font, size, left, inset, baseline) {
   });
 }
 
-async function roastPdf(title) {
+async function ticketPdf(title) {
   const pdf = await PDFDocument.create();
   pdf.setTitle(title);
   pdf.catalog.getOrCreateViewerPreferences().setPrintScaling(PrintScaling.None);
@@ -33,7 +33,7 @@ async function roastPdf(title) {
 }
 
 export async function createRoastLabelsPdf(labels) {
-  const {pdf, bold, regular} = await roastPdf('Etiquetas de café tostado');
+  const {pdf, bold, regular} = await ticketPdf('Etiquetas de café tostado');
   // Posiciones del texto en milímetros, medidas desde el borde superior de la etiqueta.
   for (let i = 0; i < labels.length; i += columns) {
     const page = pdf.addPage([mm(pageWidth), mm(labelHeight)]);
@@ -55,6 +55,7 @@ const batchKg = new Intl.NumberFormat('es-AR', {useGrouping: false, maximumSigni
 const black = rgb(0, 0, 0);
 
 function ticketLines(text, font, size, width) {
+  if (!text.trim()) return [];
   const measure = line => font.widthOfTextAtSize(line, size);
   return breakTextIntoLines(text, [' '], width, measure).flatMap(line => {
     const trimmed = line.trim();
@@ -76,8 +77,63 @@ function ticketRule(page, top) {
   page.drawLine({start: {x: mm(ticketLeft), y}, end: {x: mm(ticketRight), y}, thickness: 0.5, color: black});
 }
 
+function addTicketPage(pdf, height, frameTop = 12) {
+  const page = pdf.addPage([mm(ticketWidth), mm(height)]);
+  page.drawRectangle({
+    x: mm(2), y: mm(1), width: mm(ticketWidth - 4), height: mm(height - frameTop - 1),
+    borderWidth: 0.6, borderColor: black, borderDashArray: [mm(1.7), mm(1.2)],
+  });
+  return page;
+}
+
+function ticketDate(date) {
+  return `Fecha: ${date.split('-').reverse().join('/')}`;
+}
+
+export async function createOrdersPdf({date, orders}) {
+  const {pdf, bold, regular} = await ticketPdf('Pedidos');
+  const contentWidth = mm(ticketRight - ticketLeft);
+  const unitWidth = Math.min(mm(19), orders.flatMap(({lines}) => lines).reduce((width, {unit}) =>
+    Math.max(width, bold.widthOfTextAtSize(unit, 13)), mm(7)));
+  const unitLeft = ticketRight - unitWidth / mm(1);
+  const quantityRight = unitLeft - 1.3;
+  const itemAndQuantityWidth = mm(quantityRight - ticketLeft - 3);
+  const dateText = ticketDate(date);
+  for (const {name, lines} of orders) {
+    const heading = ticketLines(name, bold, 15, contentWidth);
+    const headingOffset = 6 * Math.max(0, heading.length - 1);
+    const headerTop = 23 + headingOffset;
+    const quantityWidth = Math.min(mm(28), itemAndQuantityWidth - mm(20),
+      lines.reduce((width, {quantity}) => Math.max(width, bold.widthOfTextAtSize(quantity, 13)), mm(14.7)));
+    const itemWidth = itemAndQuantityWidth - quantityWidth;
+    let nextRow = headerTop + 8;
+    const rows = lines.map(({name, quantity, unit}) => {
+      const items = ticketLines(name, regular, 12, itemWidth);
+      const quantities = ticketLines(quantity, bold, 13, quantityWidth);
+      const units = ticketLines(unit, bold, 13, unitWidth);
+      const unitOffset = Math.max(0, quantities.length - 1);
+      const top = nextRow;
+      nextRow += 7 + 5 * (Math.max(1, items.length, quantities.length, unitOffset + units.length) - 1);
+      return {items, quantities, units, unitOffset, top};
+    });
+    const height = nextRow + 3;
+    const page = addTicketPage(pdf, height, 12 + headingOffset);
+    heading.forEach((line, index) => ticketText(page, line, bold, 15, ticketWidth / 2, 9 + 6 * index, 0.5));
+    ticketText(page, dateText, regular, 11, ticketLeft, 16.5 + headingOffset);
+    ticketText(page, 'Ítem', bold, 10, ticketLeft, headerTop);
+    ticketText(page, 'Cantidad', bold, 10, ticketRight, headerTop, 1);
+    ticketRule(page, headerTop + 2);
+    for (const {items, quantities, units, unitOffset, top} of rows) {
+      items.forEach((line, index) => ticketText(page, line, regular, 12, ticketLeft, top + index * 5));
+      quantities.forEach((line, index) => ticketText(page, line, bold, 13, quantityRight, top + index * 5, 1));
+      units.forEach((line, index) => ticketText(page, line, bold, 13, unitLeft, top + (unitOffset + index) * 5));
+    }
+  }
+  return pdf.save();
+}
+
 export async function createRoastProductionPdf({date, lot, rows}) {
-  const {pdf, bold, regular} = await roastPdf('Producción a realizar');
+  const {pdf, bold, regular} = await ticketPdf('Producción a realizar');
   const contentWidth = mm(ticketRight - ticketLeft);
   const lotLines = ticketLines(`Lote: ${lot}`, regular, 11, contentWidth);
   const headerOffset = 5 * (lotLines.length - 1);
@@ -92,14 +148,9 @@ export async function createRoastProductionPdf({date, lot, rows}) {
   });
   const totalTop = nextRow + 3;
   const height = totalTop + 11;
-  const page = pdf.addPage([mm(ticketWidth), mm(height)]);
-
-  page.drawRectangle({
-    x: mm(2), y: mm(1), width: mm(ticketWidth - 4), height: mm(height - 13),
-    borderWidth: 0.6, borderColor: black, borderDashArray: [mm(1.7), mm(1.2)],
-  });
+  const page = addTicketPage(pdf, height);
   ticketText(page, 'PRODUCCIÓN', bold, 15, ticketWidth / 2, 9, 0.5);
-  ticketText(page, `Fecha: ${date.split('-').reverse().join('/')}`, regular, 11, ticketLeft, 16.5);
+  ticketText(page, ticketDate(date), regular, 11, ticketLeft, 16.5);
   lotLines.forEach((line, index) => ticketText(page, line, regular, 11, ticketLeft, 22 + index * 5));
   ticketText(page, 'Café', bold, 10, ticketLeft, 29 + headerOffset);
   ticketText(page, 'Bachas', bold, 10, ticketRight, 29 + headerOffset, 1);

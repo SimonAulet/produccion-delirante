@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,orderLineWeight,orderBalances,rebuildOrderGrid,addCurrentStock,replaceCurrentStock,productLots,productionDate,startProduction} from './src/model.mjs';
+import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,orderLineWeight,orderBalances,rebuildOrderGrid,suggestOrderPrint,addCurrentStock,replaceCurrentStock,productLots,productionDate,startProduction} from './src/model.mjs';
 const originalSeed = JSON.parse(fs.readFileSync(new URL('./src/seed.json', import.meta.url)));
 const seed = validate(originalSeed);
 const c = calculate(seed);
@@ -150,6 +150,36 @@ const newCatalog = [{...productsInOrder[1], weight: .5, name: 'Bolivia 500g', in
 const savedMixed = restorePlanning(JSON.parse(JSON.stringify({...mixedGrid, orderProducts: newCatalog, orders: [mixedOrder]})));
 assert.deepEqual(savedMixed.orders, [mixedOrder]);
 assert.deepEqual(rebuildOrderGrid(savedMixed.planning, savedMixed.orders).products, mixedGrid.products);
+assert.deepEqual(savedMixed.orderPrint.map(({name}) => name), ['Stock tostador', mixedOrder.name]);
+assert.equal(savedMixed.orderPrint[0].lines[0].quantity, 40);
+const printOnlyOrder = {
+  name: 'Reposición para imprimir',
+  lines: [{productId: 999, ingredientId: 999, name: 'Café fuera del catálogo', kind: 'bulk', weight: 1, quantity: 1.25}],
+};
+const customPrint = restorePlanning(JSON.parse(JSON.stringify({
+  ...mixedGrid, orders: [mixedOrder], orderPrint: [printOnlyOrder],
+})));
+assert.deepEqual(customPrint.orders, [mixedOrder]);
+assert.deepEqual(customPrint.orderPrint, [{
+  name: printOnlyOrder.name, lines: [{name: 'Café fuera del catálogo', quantity: 1.25, unit: 'kg'}],
+}]);
+assert.deepEqual(savedMixed.orderPrint[1].lines.map(({unit}) => unit), ['kg', 'un.', 'un.', 'un.']);
+const editablePrint = [
+  {name: 'Pedido editado', lines: [
+    {name: 'Ítem sin catálogo', quantity: 3.5, unit: 'cajas'},
+    {name: 'A confirmar', quantity: null, unit: ''},
+  ]},
+  {name: '', lines: []},
+];
+assert.deepEqual(restorePlanning({...mixedGrid, orders: [mixedOrder], orderPrint: editablePrint}).orderPrint, editablePrint);
+assert.deepEqual(restorePlanning({...mixedGrid, orders: [mixedOrder], orderPrint: []}).orderPrint, []);
+assert.throws(() => restorePlanning({...mixedGrid, orders: [mixedOrder], orderPrint: [{
+  ...printOnlyOrder, lines: [{...printOnlyOrder.lines[0], quantity: -1}],
+}]}), /cantidades/);
+assert.deepEqual(
+  suggestOrderPrint(customPrint.planning, customPrint.orders),
+  savedMixed.orderPrint,
+);
 assert.deepEqual(startProduction(savedMixed.planning, '2026-12-12').orderProducts, savedMixed.planning.orderProducts);
 const noPackages = validate({...seed, orderProducts: []});
 assert.equal(noPackages.orderProducts.length, seed.products.length);
@@ -310,6 +340,7 @@ assert.equal(productionDate(new Date('2026-12-12T02:59:59Z')), '2026-12-11');
 assert.equal(productionDate(new Date('2026-12-12T03:00:00Z')), '2026-12-12');
 const reset = startProduction(withLots, '2026-12-12');
 assert.deepEqual(reset.orders, []);
+assert.deepEqual(reset.orderPrint, suggestOrderPrint(withLots, []));
 assert.deepEqual(reset.destinations, []);
 assert.ok(reset.products.every(({stock, orders}) => stock === 0 && orders.length === 0));
 assert.deepEqual(reset.products.map(({target}) => target), withLots.products.map(({target}) => target));

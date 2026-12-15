@@ -1,7 +1,7 @@
 # Tueste
 
 1. **Ver cálculo de tueste** muestra el verde necesario y las bachas equivalentes por café a partir de la base. Refleja las ediciones hechas directamente en la grilla de Pedidos.
-2. **Regenerar**, en **Plan de tueste**, reconstruye los totales desde los pedidos guardados, recalcula las bachas y vuelve a armar ambas impresiones. Reemplaza las ediciones manuales de esos datos. Podés editar el número grande de cada tarjeta.
+2. **Regenerar**, en **Plan de tueste**, reconstruye los totales y la lista de impresión de Pedidos, recalcula las bachas y vuelve a armar las impresiones de Tueste. Reemplaza las ediciones manuales de esos datos. Podés editar el número grande de cada tarjeta.
 3. Si cambia el cálculo de un café, su tarjeta muestra **Plan para revisar**. La diferencia en kg tostados se actualiza con las bachas que habías elegido.
 4. **Imprimir tueste** descarga el ticket de producción para la Epson. **Imprimir etiquetas** descarga las etiquetas para la Zebra.
 

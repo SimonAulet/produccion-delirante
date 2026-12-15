@@ -1,4 +1,4 @@
-import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, orderLineWeight, rebuildOrderGrid, addCurrentStock, replaceCurrentStock, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, availableId, syncBulkProducts} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, validateOrderPrint, orderLineWeight, rebuildOrderGrid, suggestOrderPrint, addCurrentStock, replaceCurrentStock, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, availableId, syncBulkProducts} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
@@ -13,7 +13,7 @@ const raw = n => n === 0 ? '' : Number(n.toPrecision(12)).toLocaleString('en-US'
 const decimalText = value => value.trim().replace(',', '.').replace(/\.$/, '');
 const esc = x => String(x).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const configTabs = ['config-coffees', 'config-products', 'config-lots'];
-let state, roastPlan, roastLabels, roastProduction, liveRoast, orders, totalsStale, roastPlanStale, draft, tab = 'pedidos', dirty = false;
+let state, roastPlan, roastLabels, roastProduction, liveRoast, orders, orderPrint, totalsStale, roastPlanStale, draft, tab = 'pedidos', dirty = false;
 let totalsOpen = false;
 let roastCalculationOpen = false;
 let session, saveQueue = Promise.resolve(), pendingSaves = 0, saveError = null, changingSession = false;
@@ -25,7 +25,7 @@ function notice(msg = '') {
 }
 
 function planningBackup() {
-  return {...state, roastPlan, orders, totalsStale, roastPlanStale, roastLabels, roastProduction};
+  return {...state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction};
 }
 
 async function d1Request(path, method = 'GET', payload) {
@@ -67,7 +67,7 @@ function save(message = 'Cambios guardados') {
 }
 
 function applySession({snapshot, ...metadata}) {
-  ({planning: state, roastPlan, orders, totalsStale, roastPlanStale, roastLabels, roastProduction} = restorePlanning(snapshot));
+  ({planning: state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction} = restorePlanning(snapshot));
   session = metadata;
   dirty = false;
   draft = structuredClone(state);
@@ -136,7 +136,8 @@ function regeneratePlanning(step) {
   }
   totalsStale = false;
   state = planning;
-  save(step === 'all' ? 'Planificación regenerada' : 'Totales de pedidos guardados');
+  orderPrint = suggestOrderPrint(planning, orders);
+  save(step === 'all' ? 'Planificación regenerada' : 'Totales e impresión de pedidos actualizados');
 }
 
 function input(value, attrs, label) {
@@ -157,6 +158,17 @@ function roasterStockKg() {
 
 function orderLineQuantity({quantity, kind}) {
   return `${preciseKg.format(quantity)} ${kind === 'bulk' ? 'kg' : quantity === 1 ? 'unidad' : 'unidades'}`;
+}
+
+function printQuantity(quantity) {
+  return quantity === null ? '' : preciseDecimal.format(quantity);
+}
+
+function ordersForPrint() {
+  return orderPrint.map(({name, lines}) => ({
+    name,
+    lines: lines.map(line => ({...line, quantity: printQuantity(line.quantity)})),
+  }));
 }
 
 function refreshToday() {
@@ -192,12 +204,11 @@ function totalsWarning(inRoast = false) {
     <span>Los pedidos cambiaron. <button type="button" class="text-button" data-regenerate="${action}">${label}</button></span></div>`;
 }
 
+function printOrdersButton() {
+  return `<button id="print-orders" class="primary" type="button"${orderPrint.length ? '' : ' disabled'}>Imprimir pedidos</button>`;
+}
+
 function ordersView() {
-  const rows = orders.map((order, index) => `
-    <li><button type="button" class="order-row" data-view-order="${index}" aria-haspopup="dialog">
-      <span>${esc(order.name)}</span><strong>${orderKg.format(orderWeight(order))} kg</strong>
-    </button></li>
-  `).join('');
   return `${totalsWarning()}<section class="panel order-overview" aria-labelledby="orders-heading">
     <div class="panel-head panel-head-stacked">
       <div class="panel-head-row">
@@ -210,8 +221,7 @@ function ordersView() {
           ${updateStockButton()}
         </div>
         <div class="actions">
-          <button class="primary" type="button" data-print-order="orders">Imprimir pedidos</button>
-          <button class="primary" type="button" data-print-order="labels">Imprimir etiquetas</button>
+          ${printOrdersButton()}
         </div>
       </div>
     </div>
@@ -219,13 +229,60 @@ function ordersView() {
       <li><button id="edit-roaster-stock" type="button" class="order-row">
         <span>Stock tostador</span><strong id="roaster-stock-order-weight">${orderKg.format(roasterStockKg())} kg</strong>
       </button></li>
-      ${rows}
+      ${orders.map((order, index) => `
+        <li><button type="button" class="order-row" data-view-order="${index}" aria-haspopup="dialog">
+          <span>${esc(order.name)}</span><strong>${orderKg.format(orderWeight(order))} kg</strong>
+        </button></li>`).join('')}
     </ul>
   </section>
   <div class="totals-toolbar">
     <button id="toggle-order-totals" aria-expanded="${totalsOpen}" aria-controls="order-totals">${totalsOpen ? 'Ocultar totales' : 'Ver totales'}</button>
   </div>
   <div id="order-totals"${totalsOpen ? '' : ' hidden'}>${orderGrid()}</div>`;
+}
+
+function orderPrintCard({name, lines}, index, date) {
+  const rows = lines.map(({name, quantity, unit}, line) => {
+    const attrs = `data-print-order-index="${index}" data-print-order-line="${line}" autocomplete="off"`;
+    return `<tr>
+      <td><textarea rows="1" maxlength="100" ${attrs} data-print-order-field="name" aria-label="Ítem ${line + 1}">${esc(name)}</textarea></td>
+      <td><input inputmode="decimal" value="${printQuantity(quantity)}" ${attrs} data-print-order-field="quantity" aria-label="Cantidad del ítem ${line + 1}"></td>
+      <td><textarea rows="1" maxlength="100" ${attrs} data-print-order-field="unit" aria-label="Unidad del ítem ${line + 1}">${esc(unit)}</textarea></td>
+      <td><button class="remove" type="button" data-remove-print-order-line="${line}" data-print-order-index="${index}" aria-label="Quitar ítem ${line + 1}">×</button></td>
+    </tr>`;
+  }).join('');
+  return `<article class="order-print-card" aria-label="Pedido ${index + 1} para imprimir">
+    <header class="order-print-card-head">
+      <textarea class="order-print-name" rows="1" maxlength="100" data-print-order-index="${index}" data-print-order-field="name"
+        placeholder="Nombre del pedido" aria-label="Nombre del pedido ${index + 1}">${esc(name)}</textarea>
+      <button class="clear-action" type="button" data-remove-print-order="${index}">Quitar pedido</button>
+    </header>
+    <div class="order-print-ticket">
+      <p class="order-print-date">Fecha: <time datetime="${date}">${date.split('-').reverse().join('/')}</time></p>
+      <table class="order-print-table">
+        <colgroup><col><col class="order-print-quantity"><col class="order-print-unit"><col class="order-print-remove"></colgroup>
+        <thead><tr><th scope="col">Ítem</th><th scope="col">Cantidad</th><th scope="col">Unidad</th><th scope="col"><span class="sr-only">Acciones</span></th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+    <button class="order-print-add-line" type="button" data-add-print-order-line="${index}">+ Agregar ítem</button>
+  </article>`;
+}
+
+function orderPrintView() {
+  const date = productionDate();
+  return `<section class="order-print" aria-labelledby="order-print-heading">
+    <header class="order-print-toolbar">
+      <h2 id="order-print-heading">Impresión de pedidos</h2>
+      <div class="actions">
+        <button id="add-print-order" type="button">+ Agregar pedido</button>
+        ${printOrdersButton()}
+      </div>
+    </header>
+    ${totalsStale ? '<p class="roast-status" role="status">Hay cambios en los pedidos guardados. Para actualizar esta tanda, usá Regenerar en Pedidos y stock.</p>' : ''}
+    ${orderPrint.length ? `<div class="order-print-cards">${orderPrint.map((ticket, index) => orderPrintCard(ticket, index, date)).join('')}</div>`
+      : '<p class="panel empty">No hay pedidos para imprimir.</p>'}
+  </section>`;
 }
 
 function gridProducts(products = state.products) {
@@ -442,15 +499,17 @@ function roastPrintView() {
   </section>`;
 }
 
-async function downloadRoastPrint(button) {
+async function downloadPrint(button) {
+  const printOrders = button.id === 'print-orders';
   const production = button.dataset.printRoast === 'production';
-  const data = production ? roastProduction : roastLabels;
-  const name = production ? 'produccion-a-realizar' : 'etiquetas-tueste';
-  const filename = `${name}-${session.date}.pdf`;
+  const date = printOrders ? productionDate() : session.date;
+  const data = printOrders ? {date, orders: ordersForPrint()} : production ? roastProduction : roastLabels;
+  const name = printOrders ? 'pedidos' : production ? 'produccion-a-realizar' : 'etiquetas-tueste';
+  const filename = `${name}-${date}.pdf`;
   button.disabled = true;
   try {
-    const {createRoastLabelsPdf, createRoastProductionPdf} = await import('./roast-print-pdf.mjs');
-    const createPdf = production ? createRoastProductionPdf : createRoastLabelsPdf;
+    const {createOrdersPdf, createRoastLabelsPdf, createRoastProductionPdf} = await import('./print-pdf.mjs');
+    const createPdf = printOrders ? createOrdersPdf : production ? createRoastProductionPdf : createRoastLabelsPdf;
     downloadFile(new Blob([await createPdf(data)], {type: 'application/pdf'}), filename);
   } finally {
     button.disabled = false;
@@ -783,6 +842,8 @@ function render() {
     $('#content').innerHTML = roastLotsView();
   } else if (tab === 'roast-labels') {
     $('#content').innerHTML = roastPrintView();
+  } else if (tab === 'order-print') {
+    $('#content').innerHTML = orderPrintView();
   } else if (tab === 'history') {
     $('#content').innerHTML = historyView();
   } else {
@@ -814,7 +875,8 @@ function refreshGrid() {
   refreshSummary();
   refreshNavigation();
   if (tab !== 'pedidos') return;
-  $('#roaster-stock-order-weight').textContent = `${orderKg.format(roasterStockKg())} kg`;
+  const stockKg = roasterStockKg();
+  $('#roaster-stock-order-weight').textContent = `${orderKg.format(stockKg)} kg`;
   const balances = orderBalances({products: gridProducts()});
   balances.forEach(({direct, blends, need, surplus}, index) => {
     $(`#direct-${index}`).textContent = fmt(direct);
@@ -939,8 +1001,26 @@ function editRoastProduction(el) {
   $('#roast-production-total').textContent = fmt(totalRoastBatches(rows));
 }
 
+function editPrintOrderField(el) {
+  const {printOrderIndex, printOrderLine, printOrderField: field} = el.dataset;
+  const index = Number(printOrderIndex);
+  const ticket = orderPrint[index];
+  if (printOrderLine === undefined) {
+    orderPrint = orderPrint.with(index, {...ticket, name: el.value});
+    return;
+  }
+  const line = Number(printOrderLine);
+  const value = field === 'quantity' ? (el.value.trim() ? numeric(el.value) : null) : el.value;
+  const lines = ticket.lines.with(line, {...ticket.lines[line], [field]: value});
+  orderPrint = orderPrint.with(index, {...ticket, lines});
+}
+
 $('#content').addEventListener('input', e => {
   const el = e.target;
+  if (el.dataset.printOrderField !== undefined) {
+    editContentField(el, () => editPrintOrderField(el));
+    return;
+  }
   if (!el.matches('input')) return;
   if (el.dataset.labelField !== undefined) {
     const index = Number(el.dataset.labelRow);
@@ -964,6 +1044,17 @@ $('#content').addEventListener('input', e => {
 
 $('#content').addEventListener('focusout', e => {
   const el = e.target;
+  if (el.dataset.printOrderField !== undefined) {
+    if (el.value !== el.defaultValue && !el.hasAttribute('aria-invalid')) {
+      if (el.dataset.printOrderField === 'quantity') {
+        const {printOrderIndex, printOrderLine} = el.dataset;
+        el.value = printQuantity(orderPrint[Number(printOrderIndex)].lines[Number(printOrderLine)].quantity);
+      }
+      el.defaultValue = el.value;
+      save('Impresión de pedidos guardada');
+    }
+    return;
+  }
   if (el.dataset.labelField !== undefined || el.dataset.productionField !== undefined) {
     if (el.value !== el.defaultValue && !el.hasAttribute('aria-invalid')) {
       el.defaultValue = el.value;
@@ -1209,6 +1300,33 @@ function deleteOrders(remaining, message) {
   render();
 }
 
+function editPrintOrderCards(button) {
+  const {addPrintOrderLine, removePrintOrder, removePrintOrderLine, printOrderIndex} = button.dataset;
+  const blankLine = {name: '', quantity: null, unit: ''};
+  let focus;
+  if (button.id === 'add-print-order') {
+    const index = orderPrint.length;
+    orderPrint = validateOrderPrint([...orderPrint, {name: '', lines: [blankLine]}]);
+    focus = `[data-print-order-index="${index}"][data-print-order-field="name"]:not([data-print-order-line])`;
+  } else if (removePrintOrder !== undefined) {
+    const index = Number(removePrintOrder);
+    orderPrint = orderPrint.toSpliced(index, 1);
+    focus = orderPrint.length ? `[data-remove-print-order="${Math.min(index, orderPrint.length - 1)}"]` : '#add-print-order';
+  } else {
+    const index = Number(addPrintOrderLine ?? printOrderIndex);
+    const ticket = orderPrint[index];
+    const line = removePrintOrderLine === undefined ? ticket.lines.length : Number(removePrintOrderLine);
+    const lines = removePrintOrderLine === undefined ? [...ticket.lines, blankLine] : ticket.lines.toSpliced(line, 1);
+    orderPrint = orderPrint.with(index, {...ticket, lines});
+    focus = lines.length ? `[data-print-order-index="${index}"][data-print-order-line="${Math.min(line, lines.length - 1)}"][data-print-order-field="name"]`
+      : `[data-add-print-order-line="${index}"]`;
+  }
+  save('Impresión de pedidos guardada');
+  notice();
+  render();
+  $(focus).focus();
+}
+
 $('#content').addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
@@ -1243,11 +1361,11 @@ $('#content').addEventListener('click', async e => {
         ? $('#order-totals:not([hidden]) #regenerate-orders') ?? $('#toggle-order-totals')
         : $('#regenerate-roast') ?? $('#regenerate-roast-print');
       focus?.focus({preventScroll: true});
-    } else if (b.dataset.printRoast) {
+    } else if (b.dataset.printRoast || b.id === 'print-orders') {
       notice();
-      await downloadRoastPrint(b);
-    } else if (b.hasAttribute('data-print-order')) {
-      alert('Falta implementar');
+      await downloadPrint(b);
+    } else if (tab === 'order-print') {
+      editPrintOrderCards(b);
     } else if (b.id === 'add-roast-production') {
       const index = roastProduction.rows.length;
       roastProduction = {...roastProduction, rows: [...roastProduction.rows, {coffee: '', batch: 0, batches: 0}]};
@@ -1369,7 +1487,7 @@ $('#edit-order').onclick = () => {
 };
 $('#delete-order').onclick = () => {
   const index = selectedOrder;
-  const remaining = orders.filter((_, orderIndex) => orderIndex !== index);
+  const remaining = orders.toSpliced(index, 1);
   orderDetail.close();
   selectedOrder = null;
   deleteOrders(remaining, 'Pedido borrado');
@@ -1754,7 +1872,7 @@ $('#file').onchange = async e => {
     if (file.size > 10e6) throw new Error('El respaldo supera el tamaño permitido.');
     const restored = restorePlanning(JSON.parse(await file.text()));
     if (!confirm('Importar reemplazará toda la planificación actual, incluidos los cambios sin guardar. ¿Continuar?')) return;
-    ({planning: state, roastPlan, orders, totalsStale, roastPlanStale, roastLabels, roastProduction} = restored);
+    ({planning: state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction} = restored);
     save();
     dirty = false;
     draft = structuredClone(state);
@@ -1777,8 +1895,8 @@ $('#restart-production').onclick = () => {
 
 window.addEventListener('beforeunload', e => {
   const cell = document.activeElement;
-  const gridEdit = cell?.matches('#content input[data-row]') && cell.value !== cell.defaultValue;
-  if (dirty || gridEdit || hasInvalid() || pendingSaves || saveError) {
+  const fieldEdit = cell?.matches('#content :is(input[data-row], [data-print-order-field])') && cell.value !== cell.defaultValue;
+  if (dirty || fieldEdit || hasInvalid() || pendingSaves || saveError) {
     e.preventDefault();
     e.returnValue = '';
   }

@@ -35,6 +35,32 @@ En las opciones predeterminadas de la Epson en CUPS, seleccioná **Paper Source 
 
 En Producción se probó esta combinación con un PDF de tres páginas del mismo tamaño y con distinta cantidad de texto. Salieron tres tickets de distinto largo en un solo trabajo de impresión.
 
+## Firefox y Visor de documentos
+
+Al imprimir desde el visor integrado de Firefox, la vista previa acomodó los tickets de distinto largo en páginas apaisadas de **120 × 72 mm**. Ahí ya se veían márgenes blancos grandes y algunos tickets girados. El giro persistió al pasar desde esa vista a **Imprimir usando el diálogo del sistema** y elegir **Retrato**. Firefox toma la primera página como referencia al preparar la impresión de un PDF con tamaños distintos. [Incidencia en Mozilla](https://bugzilla.mozilla.org/show_bug.cgi?id=1795252#c2)
+
+El flujo que funcionó es descargar el PDF de Producción, abrirlo en el **Visor de documentos de GNOME (Evince)** e imprimir desde el diálogo del sistema que abre Evince. Elegí **TM-T20II**, orientación **Retrato** y escalado **Tamaño real (100 %)**. En la cola que usamos para esta prueba, CUPS ofrecía **72 × 120 mm** como tamaño de papel y tenía activados el corte por página y la reducción del margen inferior.
+
+### Abrir el PDF en Evince desde Firefox Snap
+
+1. Comprobá que Evince esté instalado y sea el visor predeterminado del sistema. En esta máquina el ejecutable es `/usr/bin/evince` y la aplicación registrada es `org.gnome.Evince.desktop`.
+
+   ```sh
+   command -v evince
+   xdg-mime query default application/pdf
+   ```
+
+   Si da otro visor y querés a Evince como predeterminado del sistema, ejecutá `xdg-mime default org.gnome.Evince.desktop application/pdf`.
+2. En Firefox, andá a **Ajustes → General → Aplicaciones**, buscá **PDF** y elegí **Usar la aplicación predeterminada del sistema**. En la versión Snap, seleccionar el ejecutable con **Otra…** guardó una ruta bajo `/run/user/1000/doc/` y falló al abrirlo. [Ayuda de Firefox](https://support.mozilla.org/es/kb/choose-your-preferred-pdf-viewer-firefox) · [Portal de documentos](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Documents.html)
+3. Si Firefox Snap sigue mostrando el selector de aplicaciones, en esta máquina funcionó guardar la elección de Evince en el portal de la sesión. Ejecutá estos comandos con tu usuario, sin `sudo`. El primero registra la elección solo para los PDF de `snap.firefox`. El segundo permite comprobarla. [Preferencias del portal](https://github.com/flatpak/xdg-desktop-portal/wiki/The-Permission-Store#the-desktop-used-apps-table)
+
+   ```sh
+   flatpak permission-set desktop-used-apps application/pdf snap.firefox org.gnome.Evince 3 3
+   flatpak permissions desktop-used-apps application/pdf
+   ```
+
+   La fila de `snap.firefox` debe mostrar `org.gnome.Evince,3,3`. Abrí el PDF desde las descargas de Firefox para comprobar que pase a Evince directamente.
+
 ## Comprobar con una impresión
 
 Imprimí un PDF con un cuadrado de **10 × 10 mm** y marcas cerca de ambos lados, dentro de los **72 mm** imprimibles. En la prueba de Producción, el cuadrado salió a tamaño real y las marcas de los extremos quedaron a unos **6 mm** del borde izquierdo y **5 mm** del derecho.

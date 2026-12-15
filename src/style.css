@@ -353,6 +353,67 @@ html { scroll-padding-top: 120px; }
   font-weight: 700;
 }
 .roast-production-table tfoot th { text-align: left; }
+.order-print { container-type: inline-size; }
+.order-print-toolbar, .order-print-card {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+}
+.order-print-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.order-print-toolbar h2 { margin: 0; }
+.order-print-toolbar .actions { flex-wrap: wrap; }
+.order-print-cards { column-count: 2; column-gap: 16px; }
+.order-print-card { break-inside: avoid; margin-bottom: 16px; }
+.order-print-card-head {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.order-print-card-head button { flex-shrink: 0; padding: 6px 8px; font-size: .8125rem; }
+.order-print-card textarea,
+.order-print-table input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  border: 1px solid #d9e2ea;
+  border-radius: 5px;
+  background: #fbfcfd;
+  padding: 6px;
+  color: var(--ink);
+  font: inherit;
+}
+.order-print-card textarea { field-sizing: content; min-height: 2.15em; overflow-wrap: anywhere; resize: vertical; }
+@supports (field-sizing: content) {
+  .order-print-card textarea { resize: none; }
+}
+.order-print-card textarea:focus { outline: 2px solid #c55831; }
+.order-print-card .order-print-name { font-size: 1rem; font-weight: 700; text-align: center; }
+.order-print-ticket { border: 1px dashed #77828a; padding: 8px 8px 10px; }
+.order-print-date { margin: 0 3px 7px; font-size: .8125rem; }
+.order-print-table { table-layout: fixed; }
+.order-print-quantity { width: 22%; }
+.order-print-unit { width: 19%; }
+.order-print-remove { width: 26px; }
+.order-print-table :is(th, td) { position: static; min-width: 0; padding: 4px 3px; vertical-align: top; height: auto; }
+.order-print-table th { background: white; border-bottom-color: #77828a; color: var(--ink); white-space: normal; overflow-wrap: anywhere; }
+.order-print-table :is(th, td):nth-child(3),
+.order-print-table [data-print-order-field="unit"] { text-align: left; }
+.order-print-table input, .order-print-table [data-print-order-field="unit"] { font-weight: 650; }
+.order-print-table .remove { width: 100%; margin: 0; }
+.order-print-add-line { margin-top: 8px; padding: 6px 8px; font-size: .8125rem; }
+@container (max-width: 710px) {
+  .order-print-cards { column-count: 1; }
+}
 #roast-calculation summary {
   width: fit-content;
   padding: 10px 14px;
@@ -442,6 +503,9 @@ html { scroll-padding-top: 120px; }
   .section-subnav { margin-left: 3px; padding-left: 2px; }
   .order-overview .panel-head { padding-inline: 12px; }
   .order-overview .panel-head button { padding-inline: 8px; }
+  .order-print-toolbar, .order-print-card { padding: 8px; }
+  .order-print-card-head { flex-wrap: wrap; }
+  .order-print-ticket { padding-inline: 4px; }
   .stock-panel th:last-child, .stock-panel td:last-child { width: auto; }
   .production-summary:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .production-summary .card { padding: 8px 12px; }
