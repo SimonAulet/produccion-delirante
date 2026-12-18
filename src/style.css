@@ -94,6 +94,7 @@ html { scroll-padding-top: 120px; }
   width: 100%;
   padding: 12px 24px;
   text-align: left;
+  font-size: .875rem;
   font-weight: 400;
   border: 0;
   border-radius: 0;
@@ -102,7 +103,7 @@ html { scroll-padding-top: 120px; }
 .order-list li + li { border-top: 1px solid #e9eef2; }
 .order-row span { overflow-wrap: anywhere; }
 .order-row strong { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.order-row::after {
+button.order-row::after {
   content: "";
   flex: 0 0 6px;
   height: 6px;
@@ -111,6 +112,7 @@ html { scroll-padding-top: 120px; }
   border-width: 2px 2px 0 0;
   transform: rotate(45deg);
 }
+.order-list-empty { padding: 12px 24px; margin: 0; color: #607386; font-size: .875rem; }
 .totals-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
 .totals-status {
   border: 1px solid #edc9a7;
@@ -411,6 +413,16 @@ html { scroll-padding-top: 120px; }
 .order-print-table input, .order-print-table [data-print-order-field="unit"] { font-weight: 650; }
 .order-print-table .remove { width: 100%; margin: 0; }
 .order-print-add-line { margin-top: 8px; padding: 6px 8px; font-size: .8125rem; }
+.portioning-ticket-cards { padding: 16px; }
+.portioning-ticket-cards h3 { overflow-wrap: anywhere; }
+.portioning-ticket-cards .order-print-table th:last-child { width: 30%; }
+.portioning-limits { align-items: end; }
+.portioning-label-table :is(th, td):first-child { position: static; min-width: 0; }
+.portioning-label-table :is(th, td):last-child { text-align: center; }
+.portioning-label-table th[scope="rowgroup"] { text-align: left; background: #f1f5f8; overflow-wrap: anywhere; white-space: normal; }
+.portioning-label-table td:last-child { width: 96px; }
+.portioning-label-table td:nth-child(2) { white-space: nowrap; }
+.portioning-label-table td input { width: 18px; height: 18px; min-width: 0; margin: 0; accent-color: #2b5f8f; }
 @container (max-width: 710px) {
   .order-print-cards { column-count: 1; }
 }
@@ -511,7 +523,7 @@ html { scroll-padding-top: 120px; }
   .production-summary .card { padding: 8px 12px; }
   .production-summary strong { margin-top: 3px; font-size: 1.3rem; }
   .roast-cards { padding-inline: 16px; }
-  .order-row, #order-title, .order-dialog-body, .order-dialog-footer { padding-inline: 16px; }
+  .order-row, .order-list-empty, #order-title, .order-dialog-body, .order-dialog-footer { padding-inline: 16px; }
   #add-destination { flex-shrink: 1; }
   .config-toolbar { flex-direction: column; gap: 10px; }
   :is(.coffee-table, .lot-config-table, .order-product-table) :is(th, td):first-child { position: static; min-width: 0; padding-left: 12px; }

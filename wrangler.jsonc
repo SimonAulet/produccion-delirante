@@ -8,5 +8,18 @@
     "database_name": "produccion-delirante-local",
     "database_id": "00000000-0000-4000-8000-000000000001",
     "migrations_dir": "drizzle"
-  }]
+  }],
+  "env": {
+    "production": {
+      "name": "produccion-delirante",
+      "workers_dev": true,
+      "preview_urls": false,
+      "d1_databases": [{
+        "binding": "DB",
+        "database_name": "produccion-delirante-prod",
+        "database_id": "b20cf7fc-86b3-4b89-8dae-dc621fa23fed",
+        "migrations_dir": "drizzle"
+      }]
+    }
+  }
 }

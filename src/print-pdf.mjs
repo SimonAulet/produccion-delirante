@@ -63,6 +63,33 @@ function ticketLines(text, font, size, width) {
   });
 }
 
+function drawPortioningLabelField(page, text, font, size, left, top, maxLines) {
+  const width = mm(labelWidth - 6);
+  const content = text.replace(/\s+/g, ' ').trim();
+  let lines = ticketLines(content, font, size, width);
+  while (lines.length > maxLines) {
+    size *= 0.9;
+    lines = ticketLines(content, font, size, width);
+  }
+  lines.forEach((line, index) =>
+    drawLine(page, line, font, size, left, 3, top + index * (size + 1.5) / mm(1))
+  );
+}
+
+export async function createPortioningLabelsPdf(labels) {
+  const {pdf, bold, regular} = await ticketPdf('Etiquetas de fraccionado');
+  for (let i = 0; i < labels.length; i += columns) {
+    const page = pdf.addPage([mm(pageWidth), mm(labelHeight)]);
+    labels.slice(i, i + columns).forEach(({name, coffee, weight}, column) => {
+      const left = margin + column * (labelWidth + gap);
+      drawPortioningLabelField(page, name, regular, 11, left, 5, 2);
+      drawPortioningLabelField(page, coffee, bold, 14, left, 14.5, 2);
+      drawPortioningLabelField(page, `${weight} kg`, bold, 20, left, 27, 1);
+    });
+  }
+  return pdf.save();
+}
+
 function ticketText(page, text, font, size, x, top, align = 0) {
   page.drawText(text, {
     font,
@@ -90,8 +117,8 @@ function ticketDate(date) {
   return `Fecha: ${date.split('-').reverse().join('/')}`;
 }
 
-export async function createOrdersPdf({date, orders}) {
-  const {pdf, bold, regular} = await ticketPdf('Pedidos');
+export async function createOrdersPdf({date, orders, title = 'Pedidos'}) {
+  const {pdf, bold, regular} = await ticketPdf(title);
   const contentWidth = mm(ticketRight - ticketLeft);
   const unitWidth = Math.min(mm(19), orders.flatMap(({lines}) => lines).reduce((width, {unit}) =>
     Math.max(width, bold.widthOfTextAtSize(unit, 13)), mm(7)));

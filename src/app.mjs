@@ -1,4 +1,4 @@
-import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, validateOrderPrint, orderLineWeight, rebuildOrderGrid, suggestOrderPrint, addCurrentStock, replaceCurrentStock, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, availableId, syncBulkProducts} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, validateOrderPrint, orderLineWeight, rebuildOrderGrid, suggestOrderPrint, addCurrentStock, replaceCurrentStock, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, availableId, syncBulkProducts, portioningOrders, portioningLabels, validatePortioningPrint} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
@@ -14,6 +14,7 @@ const decimalText = value => value.trim().replace(',', '.').replace(/\.$/, '');
 const esc = x => String(x).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const configTabs = ['config-coffees', 'config-products', 'config-lots'];
 let state, roastPlan, roastLabels, roastProduction, liveRoast, orders, orderPrint, totalsStale, roastPlanStale, draft, tab = 'pedidos', dirty = false;
+let portioningPrint;
 let totalsOpen = false;
 let roastCalculationOpen = false;
 let session, saveQueue = Promise.resolve(), pendingSaves = 0, saveError = null, changingSession = false;
@@ -25,7 +26,7 @@ function notice(msg = '') {
 }
 
 function planningBackup() {
-  return {...state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction};
+  return {...state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction, portioningPrint};
 }
 
 async function d1Request(path, method = 'GET', payload) {
@@ -67,7 +68,7 @@ function save(message = 'Cambios guardados') {
 }
 
 function applySession({snapshot, ...metadata}) {
-  ({planning: state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction} = restorePlanning(snapshot));
+  ({planning: state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction, portioningPrint} = restorePlanning(snapshot));
   session = metadata;
   dirty = false;
   draft = structuredClone(state);
@@ -114,14 +115,19 @@ function commitGrid(next, message) {
 }
 
 function regenerateRoastPrint(planning, plan) {
-  roastLabels = suggestRoastLabels(planning, plan, session.date);
-  roastProduction = suggestRoastProduction(planning, plan, session.date);
+  const labels = suggestRoastLabels(planning, plan, session.date);
+  const production = suggestRoastProduction(planning, plan, session.date);
+  roastLabels = labels;
+  roastProduction = production;
+  document.querySelectorAll('#content [data-print-roast]').forEach(button => {
+    button.disabled = button.dataset.printRoast === 'production' ? !production.rows.length : !labels.length;
+  });
 }
 
 function regeneratePlanning(step) {
   if (step === 'print') {
     regenerateRoastPrint(state, roastPlan);
-    save('Impresión regenerada');
+    save('Impresión restablecida');
     return;
   }
   const planning = rebuildOrderGrid(state, orders);
@@ -208,6 +214,12 @@ function printOrdersButton() {
   return `<button id="print-orders" class="primary" type="button"${orderPrint.length ? '' : ' disabled'}>Imprimir pedidos</button>`;
 }
 
+function orderRow(order, index) {
+  return `<li><button type="button" class="order-row" data-view-order="${index}" aria-haspopup="dialog">
+    <span>${esc(order.name)}</span><strong>${orderKg.format(orderWeight(order))} kg</strong>
+  </button></li>`;
+}
+
 function ordersView() {
   return `${totalsWarning()}<section class="panel order-overview" aria-labelledby="orders-heading">
     <div class="panel-head panel-head-stacked">
@@ -229,16 +241,151 @@ function ordersView() {
       <li><button id="edit-roaster-stock" type="button" class="order-row">
         <span>Stock tostador</span><strong id="roaster-stock-order-weight">${orderKg.format(roasterStockKg())} kg</strong>
       </button></li>
-      ${orders.map((order, index) => `
-        <li><button type="button" class="order-row" data-view-order="${index}" aria-haspopup="dialog">
-          <span>${esc(order.name)}</span><strong>${orderKg.format(orderWeight(order))} kg</strong>
-        </button></li>`).join('')}
+      ${orders.map(orderRow).join('')}
     </ul>
   </section>
   <div class="totals-toolbar">
     <button id="toggle-order-totals" aria-expanded="${totalsOpen}" aria-controls="order-totals">${totalsOpen ? 'Ocultar totales' : 'Ver totales'}</button>
   </div>
   <div id="order-totals"${totalsOpen ? '' : ' hidden'}>${orderGrid()}</div>`;
+}
+
+function portioningView() {
+  const {products} = rebuildOrderGrid(state, orders);
+  const blends = products.filter(({components}) => components).map(({name, orders: quantities}) => {
+    const kg = quantities.reduce((sum, quantity) => sum + quantity, 0);
+    return kg > 0 ? `<li class="order-row"><span>${esc(name)}</span><strong>${orderKg.format(kg)} kg</strong></li>` : '';
+  }).join('');
+
+  return `<section class="panel order-overview" aria-labelledby="portioning-blends-heading">
+    <div class="panel-head"><h2 id="portioning-blends-heading">Blends a preparar</h2></div>
+    ${blends ? `<ul class="order-list" role="list">${blends}</ul>` : '<p class="order-list-empty">Los pedidos no requieren blends.</p>'}
+  </section>
+  <section class="panel order-overview" aria-labelledby="portioning-orders-heading">
+    <div class="panel-head"><h2 id="portioning-orders-heading">Café por pedido</h2></div>
+    ${orders.length ? `<ul class="order-list" role="list">${orders.map(orderRow).join('')}</ul>` : '<p class="order-list-empty">No hay pedidos cargados.</p>'}
+  </section>`;
+}
+
+function portioningTickets() {
+  return portioningOrders(state, orders).filter(({lines}) => lines.length);
+}
+
+function portioningTicketView({name, lines}) {
+  return `<article class="order-print-card">
+    <header class="order-print-card-head"><h3>${esc(name)}</h3></header>
+    <div class="order-print-ticket">
+      <table class="order-print-table">
+        <thead><tr><th scope="col">Café</th><th scope="col">Peso</th></tr></thead>
+        <tbody>${lines.map(({name, quantity}) =>
+          `<tr><td>${esc(name)}</td><td>${orderKg.format(quantity)} kg</td></tr>`
+        ).join('')}</tbody>
+      </table>
+    </div>
+  </article>`;
+}
+
+function portioningLabelTable(groups) {
+  if (!groups.length) return '<p class="order-list-empty">No hay café para etiquetar.</p>';
+  return `<div class="table-wrap"><table class="portioning-label-table">
+    <thead><tr><th scope="col">Café</th><th scope="col">Peso</th><th scope="col">Imprimir</th></tr></thead>
+    ${groups.map(({name, labels}) => `<tbody>
+      <tr><th scope="rowgroup" colspan="3">${esc(name)}</th></tr>
+      ${labels.map(({key, coffee, weight, enabled}) => `<tr>
+        <td>${esc(coffee)}</td><td>${orderKg.format(weight)} kg</td>
+        <td><input type="checkbox" data-portioning-label="${esc(key)}"${enabled ? ' checked' : ''}
+          aria-label="${esc(`${name}, ${coffee}, ${orderKg.format(weight)} kg`)}"></td>
+      </tr>`).join('')}
+    </tbody>`).join('')}
+  </table></div>`;
+}
+
+function portioningPrintView() {
+  const tickets = portioningTickets();
+  const {minimum, maximum} = portioningPrint;
+  let labelTable;
+  let hasLabels = false;
+  try {
+    const groups = portioningLabels(tickets, portioningPrint);
+    labelTable = portioningLabelTable(groups);
+    hasLabels = groups.some(({labels}) => labels.some(({enabled}) => enabled));
+  } catch (err) {
+    labelTable = `<p class="order-list-empty" role="status">${esc(err.message)}</p>`;
+  }
+  return `<section class="roast-print order-print" aria-labelledby="portioning-print-heading">
+    <header class="roast-print-header"><h2 id="portioning-print-heading">Impresión de Fraccionado</h2></header>
+    <section class="panel roast-print-panel" aria-labelledby="portioning-tickets-heading">
+      <div class="panel-head">
+        <h3 id="portioning-tickets-heading">Pedidos</h3>
+        <button id="print-portioning-tickets" class="primary" type="button"${tickets.length ? '' : ' disabled'}>Imprimir pedidos</button>
+      </div>
+      ${tickets.length ? `<div class="order-print-cards portioning-ticket-cards">${tickets.map(portioningTicketView).join('')}</div>`
+        : '<p class="order-list-empty">No hay pedidos con café para imprimir.</p>'}
+    </section>
+    <section class="panel roast-print-panel" aria-labelledby="portioning-labels-heading">
+      <div class="panel-head">
+        <h3 id="portioning-labels-heading">Etiquetas</h3>
+        <button id="print-portioning-labels" class="primary" type="button"${hasLabels ? '' : ' disabled'}>Imprimir etiquetas</button>
+      </div>
+      <form id="portioning-limits" class="roast-print-fields portioning-limits">
+        <label>Mínimo para activar (kg)<input name="minimum" inputmode="decimal" value="${preciseDecimal.format(minimum)}" autocomplete="off" required></label>
+        <label>Máximo por etiqueta (kg)<input name="maximum" inputmode="decimal" value="${preciseDecimal.format(maximum)}" autocomplete="off" required></label>
+        <button id="apply-portioning-limits" type="submit">Aplicar límites</button>
+      </form>
+      ${labelTable}
+    </section>
+  </section>`;
+}
+
+function refreshPortioningPrintButton() {
+  const button = $('#print-portioning-labels');
+  if (!button) return;
+  const limitsChanged = Array.from($('#portioning-limits').elements).some(field =>
+    field.matches('input') && field.value !== field.defaultValue
+  );
+  button.disabled = button.dataset.printing === 'true' || limitsChanged || !$('[data-portioning-label]:checked');
+}
+
+function applyPortioningLimits(form) {
+  const {minimum, maximum} = form.elements;
+  const next = validatePortioningPrint({minimum: numeric(minimum.value), maximum: numeric(maximum.value)});
+  portioningLabels(portioningTickets(), next);
+  if (next.minimum !== portioningPrint.minimum || next.maximum !== portioningPrint.maximum) {
+    portioningPrint = next;
+    save('Límites de etiquetas guardados');
+  }
+  notice();
+  render();
+  $('#apply-portioning-limits').focus({preventScroll: true});
+}
+
+async function downloadPortioningPrint(button) {
+  const printLabels = button.id === 'print-portioning-labels';
+  const tickets = portioningTickets();
+  const date = session.date;
+  const labels = printLabels ? portioningLabels(tickets, portioningPrint).flatMap(({name, labels}) =>
+    labels.filter(({enabled}) => enabled).map(({coffee, weight}) => ({name, coffee, weight: orderKg.format(weight)}))
+  ) : [];
+  if (printLabels ? !labels.length : !tickets.length) return;
+  button.dataset.printing = 'true';
+  button.disabled = true;
+  try {
+    const {createOrdersPdf, createPortioningLabelsPdf} = await import('./print-pdf.mjs');
+    const pdf = printLabels ? await createPortioningLabelsPdf(labels) : await createOrdersPdf({
+      date,
+      title: 'Pedidos de fraccionado',
+      orders: tickets.map(({name, lines}) => ({
+        name,
+        lines: lines.map(({name, quantity}) => ({name, quantity: orderKg.format(quantity), unit: 'kg'})),
+      })),
+    });
+    const name = printLabels ? 'etiquetas-fraccionado' : 'pedidos-fraccionado';
+    downloadFile(new Blob([pdf], {type: 'application/pdf'}), `${name}-${date}.pdf`);
+  } finally {
+    delete button.dataset.printing;
+    if (printLabels) refreshPortioningPrintButton();
+    else button.disabled = false;
+  }
 }
 
 function orderPrintCard({name, lines}, index, date) {
@@ -492,7 +639,7 @@ function roastPrintView() {
   return `<section class="roast-print" aria-labelledby="roast-print-title">
     <header class="roast-print-header">
       <h2 id="roast-print-title">Impresión</h2>
-      <button class="warning-action" id="regenerate-roast-print" type="button" data-regenerate="print">Regenerar</button>
+      <button class="warning-action" id="reset-roast-print" type="button" data-regenerate="print">Restablecer</button>
     </header>
     ${roastProductionView()}
     ${roastLabelsView()}
@@ -512,7 +659,7 @@ async function downloadPrint(button) {
     const createPdf = printOrders ? createOrdersPdf : production ? createRoastProductionPdf : createRoastLabelsPdf;
     downloadFile(new Blob([await createPdf(data)], {type: 'application/pdf'}), filename);
   } finally {
-    button.disabled = false;
+    button.disabled = printOrders ? !orderPrint.length : production ? !roastProduction.rows.length : !roastLabels.length;
   }
 }
 
@@ -544,8 +691,12 @@ function saveRoastLots(lots, message = 'Lotes y fechas guardados') {
   const changed = next.lots.some(({number, date}, index) =>
     number !== state.lots[index].number || date !== state.lots[index].date);
   if (!changed) return;
+  const currentPrint = roastLabelDefaults(state, session.date);
+  const nextPrint = roastLabelDefaults(next, session.date);
+  if (nextPrint.date !== currentPrint.date || nextPrint.lot !== currentPrint.lot) {
+    regenerateRoastPrint(next, roastPlan);
+  }
   state = next;
-  roastPlanStale = true;
   save(message);
   refreshSummary();
   refreshNavigation();
@@ -842,6 +993,10 @@ function render() {
     $('#content').innerHTML = roastLotsView();
   } else if (tab === 'roast-labels') {
     $('#content').innerHTML = roastPrintView();
+  } else if (tab === 'fraccionado') {
+    $('#content').innerHTML = portioningView();
+  } else if (tab === 'portioning-print') {
+    $('#content').innerHTML = portioningPrintView();
   } else if (tab === 'order-print') {
     $('#content').innerHTML = orderPrintView();
   } else if (tab === 'history') {
@@ -958,12 +1113,22 @@ function editConfig(el) {
   }
 }
 
-function editRoastCard(el) {
+function readRoastCard(el) {
   const coffee = liveRoast.coffees.find(({id}) => id === Number(el.dataset.roastBatches));
   const value = el.value.trim();
   const choice = roastChoice(coffee, /^\d+$/.test(value) ? Number(value) : NaN);
+  return {coffee, choice};
+}
+
+function editRoastCard(el) {
+  const {coffee, choice} = readRoastCard(el);
   const difference = roastDifference(coffee, choice.batches);
-  roastPlan = [...roastPlan.filter(({coffeeId}) => coffeeId !== choice.coffeeId), choice];
+  const previous = roastPlan.find(({coffeeId}) => coffeeId === choice.coffeeId);
+  const next = [...roastPlan.filter(({coffeeId}) => coffeeId !== choice.coffeeId), choice];
+  if (choice.batches !== (previous?.batches ?? 0)) regenerateRoastPrint(state, next);
+  roastPlan = next;
+  el.value = preciseKg.format(choice.batches);
+  el.defaultValue = el.value;
   const card = el.closest('.roast-card');
   card.querySelector('[data-roast-review]').hidden = true;
   card.querySelector('.roast-print-batches').textContent = fmt(choice.batches);
@@ -1017,6 +1182,11 @@ function editPrintOrderField(el) {
 
 $('#content').addEventListener('input', e => {
   const el = e.target;
+  if (el.form?.id === 'portioning-limits') {
+    refreshPortioningPrintButton();
+    return;
+  }
+  if (el.dataset.portioningLabel !== undefined) return;
   if (el.dataset.printOrderField !== undefined) {
     editContentField(el, () => editPrintOrderField(el));
     return;
@@ -1033,9 +1203,9 @@ $('#content').addEventListener('input', e => {
     } else if (el.dataset.row !== undefined) {
       if (tab !== 'stock' || el.value.trim() !== '-') numeric(el.value, tab === 'stock');
     } else if (el.dataset.roastBatches !== undefined) {
-      editRoastCard(el);
+      readRoastCard(el);
     } else if (el.dataset.lotField !== undefined) {
-      editRoastLot(el);
+      if (!el.validity.valid) throw new Error('Ingresá una fecha válida.');
     } else {
       editConfig(el);
     }
@@ -1077,6 +1247,24 @@ $('#content').addEventListener('focusout', e => {
 
 $('#content').addEventListener('change', e => {
   const el = e.target;
+  if (el.dataset.portioningLabel !== undefined) {
+    const selections = {...portioningPrint.selections, [el.dataset.portioningLabel]: el.checked};
+    portioningPrint = {...portioningPrint, selections};
+    refreshPortioningPrintButton();
+    save('Selección de etiquetas guardada');
+    return;
+  }
+  if (el.dataset.roastBatches !== undefined) {
+    editContentField(el, () => editRoastCard(el));
+    return;
+  }
+  if (el.dataset.lotField !== undefined) {
+    editContentField(el, () => {
+      editRoastLot(el);
+      el.defaultValue = el.value;
+    });
+    return;
+  }
   if (el.id === 'history-session') {
     void selectHistory(Number(el.value));
     return;
@@ -1114,6 +1302,17 @@ document.addEventListener('focusout', e => {
   const field = e.target;
   if (field.matches('input[inputmode="decimal"]:not([aria-invalid="true"])')) {
     field.value = decimalText(field.value);
+    if (field.form?.id === 'portioning-limits') refreshPortioningPrintButton();
+  }
+});
+
+$('#content').addEventListener('submit', e => {
+  if (e.target.id !== 'portioning-limits') return;
+  e.preventDefault();
+  try {
+    applyPortioningLimits(e.target);
+  } catch (err) {
+    notice(err.message);
   }
 });
 
@@ -1145,6 +1344,11 @@ $('#content').addEventListener('paste', e => {
 
 $('#content').addEventListener('keydown', e => {
   const el = e.target;
+  if (e.key === 'Enter' && (el.dataset.roastBatches !== undefined || el.dataset.lotField === 'number')) {
+    e.preventDefault();
+    el.blur();
+    return;
+  }
   if (el.dataset.row === undefined) return;
   let row = Number(el.dataset.row), col = Number(el.dataset.col);
   if (e.key === 'Enter') {
@@ -1359,11 +1563,14 @@ $('#content').addEventListener('click', async e => {
       render();
       const focus = tab === 'pedidos'
         ? $('#order-totals:not([hidden]) #regenerate-orders') ?? $('#toggle-order-totals')
-        : $('#regenerate-roast') ?? $('#regenerate-roast-print');
+        : $('#regenerate-roast') ?? $('#reset-roast-print');
       focus?.focus({preventScroll: true});
     } else if (b.dataset.printRoast || b.id === 'print-orders') {
       notice();
       await downloadPrint(b);
+    } else if (b.id === 'print-portioning-tickets' || b.id === 'print-portioning-labels') {
+      notice();
+      await downloadPortioningPrint(b);
     } else if (tab === 'order-print') {
       editPrintOrderCards(b);
     } else if (b.id === 'add-roast-production') {
@@ -1470,12 +1677,19 @@ let loadingStock = false;
 
 function showOrderDetail(index) {
   selectedOrder = index;
-  const {name, lines} = orders[index];
-  $('#order-detail-title').textContent = name;
-  $('#order-detail-lines').innerHTML = lines.map(line =>
-    `<div><dt>${esc(line.name)}</dt><dd>${orderLineQuantity(line)}</dd></div>`
+  const order = orders[index];
+  const portioning = tab === 'fraccionado';
+  const lines = portioning
+    ? portioningOrders(state, [order])[0].lines.map(({name, quantity}) => ({name, amount: `${orderKg.format(quantity)} kg`}))
+    : order.lines.map(line => ({name: line.name, amount: orderLineQuantity(line)}));
+  $('#order-detail-title').textContent = order.name;
+  $('#order-detail-lines').innerHTML = lines.map(({name, amount}) =>
+    `<div><dt>${esc(name)}</dt><dd>${amount}</dd></div>`
   ).join('');
   $('#order-detail-empty').hidden = lines.length > 0;
+  $('#order-detail-empty').textContent = portioning ? 'Este pedido no incluye café.' : 'Este pedido está vacío.';
+  $('#edit-order').hidden = portioning;
+  $('#delete-order').hidden = portioning;
   $(`[data-view-order="${index}"]`).focus({preventScroll: true});
   orderDetail.showModal();
 }
@@ -1872,7 +2086,7 @@ $('#file').onchange = async e => {
     if (file.size > 10e6) throw new Error('El respaldo supera el tamaño permitido.');
     const restored = restorePlanning(JSON.parse(await file.text()));
     if (!confirm('Importar reemplazará toda la planificación actual, incluidos los cambios sin guardar. ¿Continuar?')) return;
-    ({planning: state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction} = restored);
+    ({planning: state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction, portioningPrint} = restored);
     save();
     dirty = false;
     draft = structuredClone(state);
@@ -1895,7 +2109,8 @@ $('#restart-production').onclick = () => {
 
 window.addEventListener('beforeunload', e => {
   const cell = document.activeElement;
-  const fieldEdit = cell?.matches('#content :is(input[data-row], [data-print-order-field])') && cell.value !== cell.defaultValue;
+  const fieldEdit = cell?.matches('#content :is(input[data-row], [data-print-order-field], [data-roast-batches], [data-lot-field])') &&
+    cell.value !== cell.defaultValue;
   if (dirty || fieldEdit || hasInvalid() || pendingSaves || saveError) {
     e.preventDefault();
     e.returnValue = '';

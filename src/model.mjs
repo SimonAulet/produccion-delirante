@@ -364,6 +364,49 @@ export function rebuildOrderGrid(planning, orders) {
   };
 }
 
+export function portioningOrders(planning, orders) {
+  const {products} = rebuildOrderGrid(planning, orders);
+  return orders.map(({name}, index) => ({
+    name,
+    lines: products.flatMap(({id, name, orders: weights}) =>
+      weights[index] > 0 ? [{id, name, quantity: weights[index]}] : []
+    ),
+  }));
+}
+
+export function validatePortioningPrint({minimum = 3, maximum = 10, selections = {}} = {}) {
+  if (!nonnegative(minimum) || !nonnegative(maximum) || maximum === 0) {
+    throw new Error('Ingresá un mínimo de 0 kg o más y un máximo mayor que 0 kg.');
+  }
+  if (!selections || typeof selections !== 'object' || Array.isArray(selections) ||
+    Object.values(selections).some(value => typeof value !== 'boolean')) {
+    throw new Error('La selección de etiquetas del respaldo no es válida.');
+  }
+  return {minimum, maximum, selections};
+}
+
+export function portioningLabels(tickets, {minimum, maximum, selections}) {
+  let count = 0;
+  return tickets.map(({name, lines}) => ({
+    name,
+    labels: lines.flatMap(({id, name: coffee, quantity}) => {
+      const ratio = quantity / maximum;
+      const nearest = Math.round(ratio);
+      // Absorbe el error de coma flotante al sumar o dividir pesos decimales.
+      const exact = nearest > 0 && Math.abs(ratio - nearest) <= nearest * Number.EPSILON * 4;
+      const parts = exact ? nearest : Math.max(1, Math.ceil(ratio));
+      count += parts;
+      if (count > 10_000) throw new Error('La tanda supera las 10.000 etiquetas. Aumentá el máximo por etiqueta.');
+      return Array.from({length: parts}, (_, index) => {
+        const weight = exact || index < parts - 1 ? maximum : Number((quantity - index * maximum).toPrecision(15));
+        const key = JSON.stringify([name, id, index, weight]);
+        const defaultEnabled = weight >= minimum || minimum - weight <= minimum * Number.EPSILON * 4;
+        return {key, coffee, weight, enabled: selections[key] ?? defaultEnabled};
+      });
+    }),
+  }));
+}
+
 function productionBalances({products}) {
   const blendNeeds = new Map();
   const direct = products.map(({orders, target, stock}) => {
@@ -569,7 +612,8 @@ export function restorePlanning(data) {
   const roastProduction = Object.hasOwn(data, 'roastProduction')
     ? validateRoastProduction(data.roastProduction)
     : suggestRoastProduction(planning, roastPlan);
-  return {planning, orders, orderPrint, totalsStale, roastPlan, roastPlanStale, roastLabels, roastProduction};
+  const portioningPrint = validatePortioningPrint(data.portioningPrint);
+  return {planning, orders, orderPrint, totalsStale, roastPlan, roastPlanStale, roastLabels, roastProduction, portioningPrint};
 }
 
 export function resetLots(lots, date) {
@@ -582,7 +626,9 @@ export function startProduction(previous, date) {
   planning.lots = resetLots(planning.lots, date);
   const calculation = calculateRoast(planning);
   const roastPlan = suggestRoastPlan(calculation.coffees);
+  const {minimum, maximum} = validatePortioningPrint(previous.portioningPrint);
   return {...planning, orders: [], orderPrint: suggestOrderPrint(planning, []), totalsStale: false, roastPlan, roastPlanStale: false,
     roastLabels: suggestRoastLabels(planning, roastPlan, date),
-    roastProduction: suggestRoastProduction(planning, roastPlan, date)};
+    roastProduction: suggestRoastProduction(planning, roastPlan, date),
+    portioningPrint: {minimum, maximum, selections: {}}};
 }

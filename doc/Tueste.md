@@ -1,13 +1,13 @@
 # Tueste
 
 1. **Ver cálculo de tueste** muestra el verde necesario y las bachas equivalentes por café a partir de la base. Refleja las ediciones hechas directamente en la grilla de Pedidos.
-2. **Regenerar**, en **Plan de tueste**, reconstruye los totales y la lista de impresión de Pedidos, recalcula las bachas y vuelve a armar las impresiones de Tueste. Reemplaza las ediciones manuales de esos datos. Podés editar el número grande de cada tarjeta.
+2. **Regenerar**, en **Plan de tueste**, reconstruye los totales y la lista de impresión de Pedidos, recalcula las bachas y vuelve a armar las impresiones de Tueste. Reemplaza las ediciones manuales de esos datos.
 3. Si cambia el cálculo de un café, su tarjeta muestra **Plan para revisar**. La diferencia en kg tostados se actualiza con las bachas que habías elegido.
-4. **Imprimir tueste** descarga el ticket de producción para la Epson. **Imprimir etiquetas** descarga las etiquetas para la Zebra.
+4. Al editar el número grande de una tarjeta, confirmá con **Enter** o salí del campo. El ticket de producción y las etiquetas se actualizan con el plan vigente. Podés descargarlos desde **Imprimir tueste** para la Epson e **Imprimir etiquetas** para la Zebra.
 
 ## Impresión
 
-**Regenerar** reconstruye el ticket y las etiquetas a partir de las bachas del plan vigente. Toma la fecha y el número del lote **General** y reemplaza los cambios hechos en las impresiones.
+**Restablecer** reconstruye el ticket y las etiquetas a partir de las bachas del plan vigente. Toma la fecha y el número del lote **General** y reemplaza los cambios hechos en las impresiones. Las ediciones de esta pestaña se conservan al navegar o recargar la app, hasta que cambien las bachas o los datos del lote que se imprime.
 
 **Producción** permite editar fecha y lote, y agregar, editar o quitar filas. El ticket tiene **72 mm de ancho**, muestra la carga de verde junto al café y suma las bachas al pie. El marco de rayitas marca el final para el corte de la Epson.
 
@@ -19,6 +19,6 @@ El cálculo usa primero el stock de cada blend para cubrir sus pedidos, incluido
 
 **Ingresar lote**, en **Plan de tueste**, abre la carga del lote **General** con el número vacío y la fecha de hoy. Al guardar, el cambio aparece en **Lotes y fechas**.
 
-Los cambios en **Lotes y fechas** se guardan automáticamente. Al modificar un lote desde cualquiera de las dos pantallas, aparece el aviso en **Tueste**. **Regenerar**, desde el aviso, reconstruye los totales, el plan y las impresiones.
+Los cambios en **Lotes y fechas** se guardan automáticamente. Cuando cambia el número o la fecha que se imprime del lote **General**, se actualizan el ticket y las etiquetas con las bachas vigentes.
 
 **Reiniciar lotes** deja vacío el número de todos los lotes y guarda la fecha de hoy según la hora de Buenos Aires. Se conservan los nombres y las asignaciones a cafés y blends.

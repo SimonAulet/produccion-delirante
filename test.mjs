@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,orderLineWeight,orderBalances,rebuildOrderGrid,suggestOrderPrint,addCurrentStock,replaceCurrentStock,productLots,productionDate,startProduction} from './src/model.mjs';
+import {portioningOrders, portioningLabels, validatePortioningPrint} from './src/model.mjs';
 const originalSeed = JSON.parse(fs.readFileSync(new URL('./src/seed.json', import.meta.url)));
 const seed = validate(originalSeed);
 const c = calculate(seed);
@@ -164,6 +165,31 @@ assert.deepEqual(customPrint.orderPrint, [{
   name: printOnlyOrder.name, lines: [{name: 'Café fuera del catálogo', quantity: 1.25, unit: 'kg'}],
 }]);
 assert.deepEqual(savedMixed.orderPrint[1].lines.map(({unit}) => unit), ['kg', 'un.', 'un.', 'un.']);
+const settings = validatePortioningPrint();
+const portioningTickets = portioningOrders(savedMixed.planning, savedMixed.orders);
+assert.deepEqual(portioningTickets[0].lines, [
+  {id: 1, name: 'Blend Delirante', quantity: 2},
+  {id: 6, name: 'Bolivia', quantity: 2.25},
+]);
+const [labelGroup] = portioningLabels([{name: 'Lalero', lines: [
+  {id: 1, name: 'Blend Delirante', quantity: 11},
+  {id: 2, name: 'Brasil', quantity: 13},
+  {id: 6, name: 'Bolivia', quantity: 10},
+]}], settings);
+assert.deepEqual(labelGroup.labels.map(({weight, enabled}) => [weight, enabled]), [
+  [10, true], [1, false], [10, true], [3, true], [10, true],
+]);
+const [decimalLabels] = portioningLabels([{name: 'Decimal', lines: [
+  {id: 6, name: 'Bolivia', quantity: .1 + .2},
+]}], validatePortioningPrint({minimum: .1, maximum: .1}));
+assert.deepEqual(decimalLabels.labels.map(({weight, enabled}) => [weight, enabled]), [
+  [.1, true], [.1, true], [.1, true],
+]);
+const manualSelection = {...settings, selections: {[labelGroup.labels[1].key]: true}};
+const printBackup = {...mixedGrid, orders: [mixedOrder], portioningPrint: manualSelection};
+assert.deepEqual(restorePlanning(JSON.parse(JSON.stringify(printBackup))).portioningPrint, manualSelection);
+assert.deepEqual(startProduction(printBackup, '2026-12-12').portioningPrint, settings);
+assert.throws(() => validatePortioningPrint({maximum: 0}), /máximo mayor/);
 const editablePrint = [
   {name: 'Pedido editado', lines: [
     {name: 'Ítem sin catálogo', quantity: 3.5, unit: 'cajas'},
