@@ -15,6 +15,7 @@
       "name": "produccion-delirante",
       "workers_dev": true,
       "preview_urls": false,
+      "vars": {"WHOLESALE_MODE": "live"},
       "d1_databases": [{
         "binding": "DB",
         "database_name": "produccion-delirante-prod",
