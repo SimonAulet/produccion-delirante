@@ -1115,7 +1115,7 @@ function editConfig(el) {
 
 function readRoastCard(el) {
   const coffee = liveRoast.coffees.find(({id}) => id === Number(el.dataset.roastBatches));
-  const value = el.value.trim();
+  const value = el.value.trim() || '0';
   const choice = roastChoice(coffee, /^\d+$/.test(value) ? Number(value) : NaN);
   return {coffee, choice};
 }
