@@ -316,7 +316,7 @@ function wholesaleView() {
   }
   return `<section class="panel" aria-labelledby="wholesale-title">
     <div class="panel-head wholesale-header">
-      <div><h2 id="wholesale-title">Portal Mayorista</h2>${wholesalePortal?.demo ? '<p>Muestra local · pedidos ficticios</p>' : ''}</div>
+      <div><h2 id="wholesale-title">Portal Mayorista</h2>${wholesalePortal?.demo ? '<p>Pedidos ficticios de muestra</p>' : ''}</div>
       <div class="actions" role="group" aria-label="Vistas de Portal Mayorista">
         <button type="button" data-wholesale-section="orders" aria-pressed="${!config}">Pedidos</button>
         <button type="button" data-wholesale-section="config" aria-pressed="${config}">Configuración</button>

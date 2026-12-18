@@ -128,7 +128,6 @@ function wholesaleOverview(feed, records, planning) {
   return {
     ...feed,
     variants,
-    demo: feed.source === 'portal-mayorista-muestra',
     mappings: Object.fromEntries([...products].map(([id, product]) => [id, product?.id ?? null])),
     imported: records.imported,
   };
