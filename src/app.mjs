@@ -284,6 +284,7 @@ function wholesaleOrderRow(order, catalog, variants, imported) {
 function wholesaleView() {
   const config = wholesaleSection === 'config';
   let content;
+  let registryHasExamples = false;
   if (wholesaleError) {
     content = `<div class="wholesale-empty"><p role="alert">${esc(wholesaleError)}</p><button type="button" id="reload-wholesale">Reintentar</button></div>`;
   } else if (!wholesalePortal) {
@@ -298,6 +299,7 @@ function wholesaleView() {
     }
     if (config) {
       const registry = variants.filter(({registered}) => registered);
+      registryHasExamples = registry.some(({example}) => example);
       content = registry.length ? `<div class="table-wrap"><table class="wholesale-table wholesale-config-table">
         <thead><tr><th scope="col">Producto del portal</th><th scope="col">Presentación</th><th scope="col">Producto en catálogo</th><th scope="col"><span class="sr-only">Acciones</span></th></tr></thead>
         <tbody>${registry.map(variant => `<tr><td>${esc(variant.product)}</td><td>${esc(variant.presentation || '—')}</td>
@@ -320,7 +322,10 @@ function wholesaleView() {
         <button type="button" data-wholesale-section="config" aria-pressed="${config}">Configuración</button>
       </div>
     </div>
-    ${config && wholesalePortal && !wholesaleError ? '<div class="wholesale-toolbar"><button type="button" id="add-wholesale-variant" aria-haspopup="dialog">Agregar producto al registro</button></div>' : ''}
+    ${config && wholesalePortal && !wholesaleError ? `<div class="wholesale-toolbar">
+      ${registryHasExamples ? '<p>El registro incluye equivalencias de muestra que podés editar o borrar.</p>' : ''}
+      <button type="button" id="add-wholesale-variant" aria-haspopup="dialog">Agregar producto al registro</button>
+    </div>` : ''}
     ${content}
     ${!config && wholesalePortal?.orders.length && !wholesaleError ? `<div class="wholesale-footer">
       <p id="wholesale-result" role="status" tabindex="-1">${esc(wholesaleResult)}</p>

@@ -116,7 +116,8 @@ html { scroll-padding-top: 120px; }
 }
 .wholesale-status.needs-mapping { background: #fff0db; color: #814815; }
 .wholesale-status.is-imported { background: #e5f2eb; color: #286043; }
-.wholesale-toolbar { padding: 12px 18px; }
+.wholesale-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 18px; }
+.wholesale-toolbar p { flex: 1 1 240px; margin: 0; color: #52677a; font-size: .875rem; }
 .wholesale-map { display: grid; justify-items: start; gap: 6px; min-width: 168px; }
 .wholesale-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; width: min(100%, 320px); }
 .wholesale-picker input {

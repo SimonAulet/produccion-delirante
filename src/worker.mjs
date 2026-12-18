@@ -113,11 +113,11 @@ function wholesaleProducts(feed, variants, bindings, planning) {
   const catalog = availableOrderProducts(planning);
   return new Map(variants.map(variant => {
     const binding = bindings[variant.id] ?? bindings[variant.registryId];
-    const product = binding
-      ? catalog.find(item => item.id === binding.productId && wholesaleProductSignature(item) === binding.signature)
-      : feed.source === 'portal-mayorista-muestra' && variant.id === 'blend-casa-3kg'
-        ? catalog.find(({name}) => name === 'Blend Delirante 3 kg')
-        : null;
+    const defaultDemo = !binding && feed.source === 'portal-mayorista-muestra' && variant.id === 'blend-casa-3kg';
+    const exampleName = defaultDemo ? 'Blend Delirante 3 kg' : binding?.exampleProductName;
+    const product = catalog.find(item => exampleName
+      ? item.name === exampleName
+      : item.id === binding?.productId && wholesaleProductSignature(item) === binding.signature);
     return [variant.id, variant.registered && wholesaleProductMatches(variant, product) ? product : null];
   }));
 }

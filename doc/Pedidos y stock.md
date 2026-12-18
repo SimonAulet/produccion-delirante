@@ -28,6 +28,8 @@ En el servidor local, **Pedidos y stock → Portal Mayorista** abre una muestra 
 
 En **Configuración** podés agregar y borrar productos y presentaciones del registro mayorista. Si borrás una entrada que aparece en un pedido del portal, ese renglón queda **Sin vincular**. Podés volver a vincularlo desde el pedido.
 
+La configuración también incluye equivalencias de muestra para tres presentaciones de **Blend de la Casa**, un café de Brasil, un descafeinado y vasos. **Origen de temporada · 500 g** queda sin vincular para probar el buscador. Podés editar o borrar estas entradas desde la web. El visor de producción recibe pedidos cuando se conecta el portal.
+
 Para hacer un vínculo, desplegá **Buscar en catálogo** o escribí parte del nombre para filtrar. **Agregar al catálogo** abre un formulario para crear un **Café fraccionado**, con el café o blend y su peso por unidad, o un **No-café**, con su nombre. Al guardar, el nuevo producto aparece como sugerencia para vincular. Los vínculos y el registro de importaciones se guardan en D1 entre jornadas.
 
 Para conectar un portal, usá [el JSON de muestra](../src/portal-mayorista-muestra.json) como ejemplo del formato que devuelve [el adaptador](../src/portal-mayorista.mjs). `source` identifica la plataforma. Cada variante tiene un ID estable, producto, presentación y unidad (`bolsa`, `kg` o `unidad`). Las bolsas incluyen `weightKg`. Cada pedido trae su ID estable para detectar duplicados, el número visible tal como llega, fecha `AAAA-MM-DD`, cliente, estado operativo, tipo y renglones con ID de variante y cantidad. La app calcula el total a preparar con las cantidades y los pesos.
