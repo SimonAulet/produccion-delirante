@@ -504,9 +504,34 @@ export function roastDifference(coffee, batches) {
 
 export function roastChoice(coffee, batches) {
   if (!Number.isInteger(batches) || batches < 0) throw new Error('Ingresá una cantidad entera de bachas, de cero en adelante.');
+  if (typeof coffee === 'string') {
+    const name = coffee.trim();
+    if (!validName(name) || !singleLine(name)) throw new Error('Ingresá un nombre de hasta 100 caracteres.');
+    return {name, batches};
+  }
   if (!Number.isFinite(roastDifference(coffee, batches))) throw new Error('La cantidad de bachas supera el rango de cálculo.');
   const {id: coffeeId, roasted, loss, batch} = coffee;
   return {coffeeId, batches, roasted, loss, batch};
+}
+
+const roastChoiceKey = ({coffeeId, name}) => coffeeId ?? nameKey(name);
+
+export function setRoastChoice(plan, choice) {
+  const key = roastChoiceKey(choice);
+  const index = plan.findIndex(entry => roastChoiceKey(entry) === key);
+  return index === -1 ? [...plan, choice] : plan.with(index, choice);
+}
+
+export function addRoastBatches(coffees, plan, name, batches) {
+  if (!Number.isSafeInteger(batches) || batches <= 0) throw new Error('Ingresá una cantidad entera de bachas mayor que cero.');
+  const key = nameKey(name);
+  const coffee = coffees.find(entry => nameKey(entry.name) === key);
+  const custom = plan.find(entry => roastChoiceKey(entry) === key);
+  const planned = coffee ? plan.find(({coffeeId}) => coffeeId === coffee.id) : undefined;
+  const total = batches + (planned?.batches ?? 0) + (custom?.batches ?? 0);
+  if (!Number.isSafeInteger(total)) throw new Error('La cantidad de bachas supera el rango de cálculo.');
+  const next = roastChoice(coffee ?? custom?.name ?? name, total);
+  return setRoastChoice(coffee && custom ? plan.filter(entry => entry !== custom) : plan, next);
 }
 
 export function suggestRoastPlan(coffees) {
@@ -518,23 +543,35 @@ export function suggestRoastPlan(coffees) {
 }
 
 export function roastCards(coffees, plan) {
-  const choices = new Map(plan.map(choice => [choice.coffeeId, choice]));
-  return coffees.flatMap(coffee => {
+  const choices = new Map(plan.map(choice => [roastChoiceKey(choice), choice]));
+  const cards = coffees.flatMap(coffee => {
     const choice = choices.get(coffee.id);
     if (!choice && coffee.roasted === 0) return [];
     const plannedBatches = choice?.batches ?? 0;
     const needsReview = !choice || choice.roasted !== coffee.roasted || choice.loss !== coffee.loss || choice.batch !== coffee.batch;
     return [{...coffee, plannedBatches, needsReview, difference: roastDifference(coffee, plannedBatches)}];
   });
+  for (const {coffeeId, name, batches} of plan) {
+    if (coffeeId === undefined) cards.push({name, batches: 0, plannedBatches: batches, difference: null, needsReview: false});
+  }
+  return cards;
 }
 
 function restoreRoastPlan(data, planning) {
   if (Object.hasOwn(data, 'roastPlan')) {
     const allowedIds = new Set(planning.origins.map(({id}) => id));
+    const names = new Set();
     const plan = data.roastPlan;
-    if (!Array.isArray(plan) || plan.length > allowedIds.size) throw new Error('El plan de bachas del respaldo no es válido.');
+    if (!Array.isArray(plan)) throw new Error('El plan de bachas del respaldo no es válido.');
     return plan.map(choice => {
-      const {coffeeId, batches, roasted, loss, batch} = choice ?? {};
+      const {coffeeId, name, batches, roasted, loss, batch} = choice ?? {};
+      if (coffeeId === undefined && typeof name === 'string') {
+        const custom = roastChoice(name, batches);
+        const key = roastChoiceKey(custom);
+        if (names.has(key)) throw new Error('El plan de bachas del respaldo no es válido.');
+        names.add(key);
+        return custom;
+      }
       if (!allowedIds.delete(coffeeId) || !nonnegative(roasted)) throw new Error('El plan de bachas del respaldo no es válido.');
       validateCoffee({name: 'Plan de bachas', loss, batch});
       return roastChoice({id: coffeeId, roasted, loss, batch}, batches);
@@ -567,11 +604,15 @@ export function roastLabelDefaults(planning, day) {
 }
 
 function roastPrintRows(planning, roastPlan) {
-  const batchesByCoffee = new Map(roastPlan.map(({coffeeId, batches}) => [coffeeId, batches]));
-  return planning.origins.flatMap(({id, name, batch}) => {
+  const batchesByCoffee = new Map(roastPlan.map(choice => [roastChoiceKey(choice), choice.batches]));
+  const rows = planning.origins.flatMap(({id, name, batch}) => {
     const batches = batchesByCoffee.get(id);
     return batches ? [{coffee: name, batch, batches}] : [];
   });
+  for (const {coffeeId, name, batches} of roastPlan) {
+    if (coffeeId === undefined && batches > 0) rows.push({coffee: name, batch: null, batches});
+  }
+  return rows;
 }
 
 export function suggestRoastLabels(planning, roastPlan, day) {
@@ -609,7 +650,7 @@ function validateRoastProduction(production) {
   if (!validLotDate(date) || !singleLine(lot) || !Array.isArray(rows)) throw new Error(error);
   const validRows = rows.map(row => {
     const {coffee, batch, batches} = row ?? {};
-    if (!singleLine(coffee) || !nonnegative(batch) || !Number.isSafeInteger(batches) || batches < 0) {
+    if (!singleLine(coffee) || (batch !== null && !nonnegative(batch)) || !Number.isSafeInteger(batches) || batches < 0) {
       throw new Error(error);
     }
     return {coffee, batch, batches};

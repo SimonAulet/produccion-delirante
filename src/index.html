@@ -70,6 +70,21 @@
     </div>
   </form>
 </dialog>
+<dialog id="manual-roast-dialog" aria-labelledby="manual-roast-title">
+  <form id="manual-roast-form" method="dialog">
+    <h2 id="manual-roast-title">Ingresar tueste</h2>
+    <label>Café o nombre del tueste
+      <input name="coffee" list="manual-roast-coffees" maxlength="100" autocomplete="off" required autofocus>
+    </label>
+    <datalist id="manual-roast-coffees"></datalist>
+    <label>Bachas a sumar<input name="batches" inputmode="numeric" value="1" autocomplete="off" required></label>
+    <p id="manual-roast-error" role="alert" hidden></p>
+    <div class="actions">
+      <button id="cancel-manual-roast" type="button">Cancelar</button>
+      <button class="primary" type="submit">Agregar al plan</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="add-lot-dialog" aria-labelledby="add-lot-title">
   <form id="add-lot-form" method="dialog">
     <h2 id="add-lot-title">Agregar lote</h2>

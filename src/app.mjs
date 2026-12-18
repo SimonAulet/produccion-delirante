@@ -1,4 +1,4 @@
-import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, validateOrderPrint, orderLineWeight, rebuildOrderGrid, suggestOrderPrint, addCurrentStock, replaceCurrentStock, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, availableId, syncBulkProducts, portioningOrders, portioningLabels, validatePortioningPrint, availableOrderProducts, wholesaleProductMatches, wholesaleLineQuantity} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, setRoastChoice, addRoastBatches, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, validateOrderPrint, orderLineWeight, rebuildOrderGrid, suggestOrderPrint, addCurrentStock, replaceCurrentStock, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, availableId, syncBulkProducts, portioningOrders, portioningLabels, validatePortioningPrint, availableOrderProducts, wholesaleProductMatches, wholesaleLineQuantity} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
@@ -789,15 +789,16 @@ function stockView() {
 
 function roastCard(coffee) {
   const {id, name, batches, plannedBatches, difference, needsReview} = coffee;
+  const field = id === undefined ? `data-roast-batches="" data-roast-name="${esc(name)}"` : `data-roast-batches="${id}"`;
   return `<article class="roast-card">
     <h3>${esc(name)}</h3>
     <div class="roast-batches">
-      <input data-roast-batches="${id}" inputmode="numeric" autocomplete="off" value="${preciseKg.format(plannedBatches)}" aria-label="Bachas para ${esc(name)}">
+      <input ${field} inputmode="numeric" autocomplete="off" value="${preciseKg.format(plannedBatches)}" aria-label="Bachas para ${esc(name)}">
       <strong class="roast-print-batches">${fmt(plannedBatches)}</strong>
       <span data-roast-unit>${plannedBatches === 1 ? 'bacha' : 'bachas'}</span>
     </div>
     <p>${fmt(batches)} bachas calculadas</p>
-    <p>Diferencia <strong data-roast-difference data-deficit="${difference < 0}">${signedKg.format(difference)} kg tostados</strong></p>
+    <p>Diferencia <strong data-roast-difference data-deficit="${difference < 0}">${difference === null ? '—' : `${signedKg.format(difference)} kg tostados`}</strong></p>
     <span class="totals-status" data-roast-review${needsReview ? '' : ' hidden'}>Plan para revisar</span>
   </article>`;
 }
@@ -824,7 +825,10 @@ function roastView() {
           <span class="print-date" id="roast-print-date"></span>
         </div>
         <div class="panel-head-row roast-plan-tools">
-          <button id="load-roast-lot" type="button" aria-haspopup="dialog">Ingresar lote</button>
+          <div class="actions">
+            <button id="load-roast-lot" type="button" aria-haspopup="dialog">Ingresar lote</button>
+            <button id="load-manual-roast" type="button" aria-haspopup="dialog">Ingresar tueste</button>
+          </div>
           <div class="actions">
             <button class="primary" type="button" data-print-roast="production"${roastProduction.rows.length ? '' : ' disabled'}>Imprimir tueste</button>
             <button class="primary" type="button" data-print-roast="labels"${roastLabels.length ? '' : ' disabled'}>Imprimir etiquetas</button>
@@ -873,7 +877,7 @@ function roastProductionView() {
   const rows = roastProduction.rows.map(({coffee, batch, batches}, index) => `<tr>
     <td><input value="${esc(coffee)}" autocomplete="off" data-production-row="${index}" data-production-field="coffee"
       aria-label="Café, fila ${index + 1}"></td>
-    <td><input value="${preciseDecimal.format(batch)}" inputmode="decimal" autocomplete="off"
+    <td><input value="${batch === null ? '' : preciseDecimal.format(batch)}" inputmode="decimal" autocomplete="off"
       data-production-row="${index}" data-production-field="batch" aria-label="Carga por bacha, fila ${index + 1}"></td>
     <td><input value="${batches}" inputmode="numeric" autocomplete="off"
       data-production-row="${index}" data-production-field="batches" aria-label="Bachas, fila ${index + 1}"></td>
@@ -999,6 +1003,38 @@ roastLotForm.onsubmit = e => {
   } catch (err) {
     roastLotError.textContent = err.message;
     roastLotError.hidden = false;
+  }
+};
+
+const manualRoastDialog = $('#manual-roast-dialog');
+const manualRoastForm = $('#manual-roast-form');
+const manualRoastError = $('#manual-roast-error');
+
+function openManualRoast() {
+  manualRoastForm.reset();
+  manualRoastError.hidden = true;
+  $('#manual-roast-coffees').innerHTML = liveRoast.coffees.map(({name}) => `<option value="${esc(name)}"></option>`).join('');
+  manualRoastDialog.showModal();
+}
+
+$('#cancel-manual-roast').onclick = () => manualRoastDialog.close();
+manualRoastForm.onsubmit = e => {
+  e.preventDefault();
+  if (changingSession) return;
+  try {
+    const {coffee, batches} = manualRoastForm.elements;
+    const value = batches.value.trim();
+    const next = addRoastBatches(liveRoast.coffees, roastPlan, coffee.value, /^\d+$/.test(value) ? Number(value) : NaN);
+    regenerateRoastPrint(state, next);
+    roastPlan = next;
+    save('Tueste agregado al plan');
+    manualRoastDialog.close();
+    notice();
+    render();
+    $('#load-manual-roast').focus({preventScroll: true});
+  } catch (err) {
+    manualRoastError.textContent = err.message;
+    manualRoastError.hidden = false;
   }
 };
 
@@ -1179,7 +1215,7 @@ function historyDetails({snapshot}) {
     <h3>Lotes</h3>
     <ul>${planning.lots.map(({name, number, date}) => `<li>${esc(name)} · ${esc(number || 'Sin número')}${date ? ` · ${esc(date)}` : ''}</li>`).join('')}</ul>
     <h3>Plan de tueste</h3>
-    ${archivedPlan.length ? `<ul>${archivedPlan.map(({coffeeId, batches}) => `<li>${esc(coffees.get(coffeeId))} · ${fmt(batches)} ${batches === 1 ? 'bacha' : 'bachas'}</li>`).join('')}</ul>` : '<p>Sin bachas planificadas.</p>'}`;
+    ${archivedPlan.length ? `<ul>${archivedPlan.map(({coffeeId, name, batches}) => `<li>${esc(name ?? coffees.get(coffeeId))} · ${fmt(batches)} ${batches === 1 ? 'bacha' : 'bachas'}</li>`).join('')}</ul>` : '<p>Sin bachas planificadas.</p>'}`;
 }
 
 async function loadHistory() {
@@ -1387,7 +1423,7 @@ function editConfig(el) {
 }
 
 function readRoastCard(el) {
-  const coffee = liveRoast.coffees.find(({id}) => id === Number(el.dataset.roastBatches));
+  const coffee = el.dataset.roastName ?? liveRoast.coffees.find(({id}) => id === Number(el.dataset.roastBatches));
   const value = el.value.trim() || '0';
   const choice = roastChoice(coffee, /^\d+$/.test(value) ? Number(value) : NaN);
   return {coffee, choice};
@@ -1395,9 +1431,8 @@ function readRoastCard(el) {
 
 function editRoastCard(el) {
   const {coffee, choice} = readRoastCard(el);
-  const difference = roastDifference(coffee, choice.batches);
-  const previous = roastPlan.find(({coffeeId}) => coffeeId === choice.coffeeId);
-  const next = [...roastPlan.filter(({coffeeId}) => coffeeId !== choice.coffeeId), choice];
+  const previous = roastPlan.find(({coffeeId, name}) => coffeeId === choice.coffeeId && name === choice.name);
+  const next = setRoastChoice(roastPlan, choice);
   if (choice.batches !== (previous?.batches ?? 0)) regenerateRoastPrint(state, next);
   roastPlan = next;
   el.value = preciseKg.format(choice.batches);
@@ -1406,9 +1441,12 @@ function editRoastCard(el) {
   card.querySelector('[data-roast-review]').hidden = true;
   card.querySelector('.roast-print-batches').textContent = fmt(choice.batches);
   card.querySelector('[data-roast-unit]').textContent = choice.batches === 1 ? 'bacha' : 'bachas';
-  const output = card.querySelector('[data-roast-difference]');
-  output.textContent = `${signedKg.format(difference)} kg tostados`;
-  output.dataset.deficit = String(difference < 0);
+  if (typeof coffee !== 'string') {
+    const difference = roastDifference(coffee, choice.batches);
+    const output = card.querySelector('[data-roast-difference]');
+    output.textContent = `${signedKg.format(difference)} kg tostados`;
+    output.dataset.deficit = String(difference < 0);
+  }
   save('Plan de tueste guardado');
   refreshNavigation();
 }
@@ -1431,7 +1469,7 @@ function editRoastProduction(el) {
     roastProduction = {...roastProduction, [field]: el.value};
     return;
   }
-  const value = field === 'coffee' ? el.value : numeric(el.value);
+  const value = field === 'coffee' ? el.value : field === 'batch' && !el.value.trim() ? null : numeric(el.value);
   if (field === 'batches' && !Number.isSafeInteger(value)) throw new Error('Ingresá una cantidad entera de bachas.');
   const index = Number(productionRow);
   const rows = roastProduction.rows.with(index, {...roastProduction.rows[index], [field]: value});
@@ -1765,7 +1803,7 @@ function saveConfig() {
   calculate(next);
   validateOrders(orders, next);
   const coffeeIds = new Set(next.origins.map(({id}) => id));
-  roastPlan = roastPlan.filter(({coffeeId}) => coffeeIds.has(coffeeId));
+  roastPlan = roastPlan.filter(({coffeeId}) => coffeeId === undefined || coffeeIds.has(coffeeId));
   state = next;
   draft = structuredClone(state);
   dirty = false;
@@ -1858,6 +1896,8 @@ $('#content').addEventListener('click', async e => {
       else editCatalog(b);
     } else if (b.id === 'load-roast-lot') {
       openRoastLot();
+    } else if (b.id === 'load-manual-roast') {
+      openManualRoast();
     } else if (b.id === 'reset-roast-lots') {
       saveRoastLots(resetLots(state.lots, productionDate()), 'Lotes reiniciados');
       notice();

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,orderLineWeight,orderBalances,rebuildOrderGrid,suggestOrderPrint,addCurrentStock,replaceCurrentStock,productLots,productionDate,startProduction} from './src/model.mjs';
 import {portioningOrders, portioningLabels, validatePortioningPrint} from './src/model.mjs';
-import {wholesaleLineQuantity} from './src/model.mjs';
+import {addRoastBatches, setRoastChoice, wholesaleLineQuantity} from './src/model.mjs';
 const originalSeed = JSON.parse(fs.readFileSync(new URL('./src/seed.json', import.meta.url)));
 const seed = validate(originalSeed);
 const c = calculate(seed);
@@ -328,6 +328,34 @@ assert.equal(suggestRoastPlan(changedNeed)[0].batches, 9);
 const afterReload = restorePlanning(JSON.parse(JSON.stringify({...added, roastPlan: manual})));
 assert.deepEqual(afterReload.roastPlan, manual);
 assert.equal(roastCards(calculateRoast(afterReload.planning).coffees, afterReload.roastPlan)[0].needsReview, true);
+
+const withAddedBatches = addRoastBatches(live, initialPlan, ' brasil bob-o-link ', 2);
+assert.equal(withAddedBatches.length, initialPlan.length);
+assert.equal(withAddedBatches[0].batches, initialPlan[0].batches + 2);
+const withUnplannedCoffee = addRoastBatches(live, withAddedBatches, 'Colombia Decaf', 1);
+const decafCard = roastCards(live, withUnplannedCoffee).find(({name}) => name === 'Colombia Decaf');
+assert.equal(decafCard.batches, 0);
+assert.equal(decafCard.plannedBatches, 1);
+assert.ok(decafCard.difference > 0);
+
+const once = addRoastBatches(live, withUnplannedCoffee, 'Lalala prueba', 2);
+const withCustomRoast = addRoastBatches(live, once, 'lalala prueba', 1);
+assert.deepEqual(roastCards(live, withCustomRoast).at(-1), {
+  name: 'Lalala prueba', batches: 0, plannedBatches: 3, difference: null, needsReview: false,
+});
+const {planning: customPlanning, ...customState} = restorePlanning({...seed, roastPlan: withCustomRoast});
+assert.deepEqual(customState.roastProduction.rows.at(-1), {coffee: 'Lalala prueba', batch: null, batches: 3});
+assert.equal(customState.roastLabels.filter(({coffee1, coffee2}) => coffee1 === 'LALALA' && coffee2 === 'PRUEBA').length, 3);
+const customSnapshot = JSON.parse(JSON.stringify({...customPlanning, ...customState}));
+const reloadedCustom = restorePlanning(customSnapshot);
+assert.deepEqual(reloadedCustom.roastPlan, withCustomRoast);
+assert.deepEqual(reloadedCustom.roastProduction, customState.roastProduction);
+const editedCustom = setRoastChoice(withCustomRoast, roastChoice('Lalala prueba', 0));
+assert.equal(roastCards(live, editedCustom).at(-1).plannedBatches, 0);
+assert.ok(!restorePlanning({...seed, roastPlan: editedCustom}).roastProduction.rows.some(({coffee}) => coffee === 'Lalala prueba'));
+assert.ok(startProduction(customSnapshot, '2026-12-19').roastPlan.every(({coffeeId}) => coffeeId !== undefined));
+assert.throws(() => addRoastBatches(live, initialPlan, 'Lalala', 0), /mayor que cero/);
+assert.throws(() => restorePlanning({...seed, roastPlan: [...withCustomRoast, {name: 'LALALA PRUEBA', batches: 1}]}), /plan de bachas/);
 
 const oldBackup = restorePlanning({...originalSeed, roastPlan: manual, orders: migratedOrders, totalsStale: false});
 assert.deepEqual(oldBackup.planning.lots, [{id: 1, name: 'General', number: '', date: ''}]);

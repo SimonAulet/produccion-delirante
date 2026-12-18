@@ -168,7 +168,8 @@ export async function createRoastProductionPdf({date, lot, rows}) {
   const printRows = rows.map(({coffee, batch, batches}) => {
     const count = String(batches);
     const countSpace = Math.max(mm(10), bold.widthOfTextAtSize(count, 13) + mm(3));
-    const lines = ticketLines(`${coffee} (${batchKg.format(batch)} kg)`, regular, 12, contentWidth - countSpace);
+    const description = batch === null ? coffee : `${coffee} (${batchKg.format(batch)} kg)`;
+    const lines = ticketLines(description, regular, 12, contentWidth - countSpace);
     const top = nextRow;
     nextRow += 7 + 5 * (lines.length - 1);
     return {count, lines, top};

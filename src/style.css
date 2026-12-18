@@ -506,7 +506,7 @@ button.order-row::after {
 .roast-lot-inputs label { display: grid; gap: 4px; flex: 1 1 150px; max-width: 260px; font-size: .875rem; }
 .roast-lot-inputs input { min-width: 0; padding: 8px 10px; border: 1px solid #bdcad5; border-radius: 5px; color: var(--ink); }
 .roast-lot p { margin: 10px 0 0; color: #536b7f; font-size: .875rem; overflow-wrap: anywhere; }
-#add-lot-error, #roast-lot-error { color: #a22d19; font-size: .875rem; }
+#add-lot-error, #roast-lot-error, #manual-roast-error { color: #a22d19; font-size: .875rem; }
 .config-toolbar .actions, .panel-head > button { flex-shrink: 0; }
 .config-toolbar .actions:only-child { margin-left: auto; }
 .config-name, .config-lot, .config-select, .blend-share input, .blend-component select {
