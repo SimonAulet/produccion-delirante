@@ -201,14 +201,14 @@ async function importWholesale(db, active, feed, records, current, orderIds) {
   });
 }
 
-async function handleWholesale(request, db, date, mode, pathname) {
+async function handleWholesale(request, db, date, mode, pathname, env) {
   const overview = pathname === '/api/portal-mayorista' && request.method === 'GET';
   const link = pathname === '/api/portal-mayorista/vinculo' && request.method === 'PUT';
   const importing = pathname === '/api/portal-mayorista/importar' && request.method === 'POST';
   const adding = pathname === '/api/portal-mayorista/registro' && request.method === 'POST';
   const removing = pathname === '/api/portal-mayorista/registro' && request.method === 'DELETE';
   if (!overview && !link && !importing && !adding && !removing) return json({error: 'Acción no disponible.'}, 404);
-  const feed = await readWholesaleFeed(mode);
+  const feed = await readWholesaleFeed(mode, env);
   const active = overview ? await currentSession(db, date) : await latest(db);
   if (active?.date !== date) return conflict();
   const current = restorePlanning(overview ? active.snapshot : JSON.parse(active.snapshot));
@@ -255,13 +255,14 @@ async function handleWholesale(request, db, date, mode, pathname) {
 }
 
 export default {
-  async fetch(request, {ASSETS, DB, WHOLESALE_MODE}) {
+  async fetch(request, env) {
+    const {ASSETS, DB, WHOLESALE_MODE} = env;
     const {pathname} = new URL(request.url);
     if (!pathname.startsWith('/api/')) return ASSETS.fetch(request);
     try {
       const date = productionDate();
       if (WHOLESALE_MODE && /^\/api\/portal-mayorista(?:\/|$)/.test(pathname)) {
-        return await handleWholesale(request, DB, date, WHOLESALE_MODE, pathname);
+        return await handleWholesale(request, DB, date, WHOLESALE_MODE, pathname, env);
       }
       if (pathname === '/api/jornada') {
         if (request.method === 'GET') return json({...await currentSession(DB, date), ...(WHOLESALE_MODE && {wholesaleEnabled: true})});
