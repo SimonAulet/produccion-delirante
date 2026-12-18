@@ -3,6 +3,7 @@
   "main": "src/worker.mjs",
   "compatibility_date": "2026-06-01",
   "assets": {"directory": "dist/client", "binding": "ASSETS"},
+  "vars": {"WHOLESALE_MODE": "demo"},
   "d1_databases": [{
     "binding": "DB",
     "database_name": "produccion-delirante-local",

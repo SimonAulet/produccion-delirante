@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,orderLineWeight,orderBalances,rebuildOrderGrid,suggestOrderPrint,addCurrentStock,replaceCurrentStock,productLots,productionDate,startProduction} from './src/model.mjs';
 import {portioningOrders, portioningLabels, validatePortioningPrint} from './src/model.mjs';
+import {wholesaleLineQuantity} from './src/model.mjs';
 const originalSeed = JSON.parse(fs.readFileSync(new URL('./src/seed.json', import.meta.url)));
 const seed = validate(originalSeed);
 const c = calculate(seed);
@@ -136,6 +137,20 @@ const packagedLines = productsInOrder.map(({id, ...product}, index) => ({
   ...product, productId: id, quantity: [1.5, 3, 2, 4][index],
 }));
 const [mixedOrder] = validateOrders([{name: 'Granel y bolsas', lines: packagedLines}], seed);
+const {id: wholesaleProductId, ...wholesaleProduct} = seed.orderProducts.find(({name}) => name === 'Blend Delirante 3 kg');
+const wholesaleOrder = {
+  name: '#348 · Nemo Café',
+  wholesale: {source: 'muestra', orderId: '348', number: '#348', date: '2026-12-15', customer: 'Nemo Café', status: 'Pendiente', type: 'Normal'},
+  lines: [{...wholesaleProduct, productId: wholesaleProductId, quantity: 8}],
+};
+const wholesaleRestored = restorePlanning(JSON.parse(JSON.stringify({...seed, orders: [wholesaleOrder]})));
+assert.deepEqual(wholesaleRestored.orders, [wholesaleOrder]);
+assert.equal(rebuildOrderGrid(wholesaleRestored.planning, wholesaleRestored.orders).products.find(({id}) => id === wholesaleProduct.ingredientId).orders[0], 24);
+assert.equal(wholesaleLineQuantity({unit: 'bolsa', weightKg: .5}, wholesaleProduct, 4), 4);
+assert.equal(wholesaleLineQuantity({unit: 'bolsa', weightKg: .5}, productsInOrder[3], 4), 4);
+assert.equal(wholesaleLineQuantity({unit: 'bolsa', weightKg: .5}, boliviaBulk, 4), 2);
+assert.equal(wholesaleLineQuantity({unit: 'kg'}, wholesaleProduct, 9), 3);
+assert.equal(wholesaleLineQuantity({unit: 'kg'}, wholesaleProduct, 4), null);
 assert.equal(mixedOrder.lines.reduce((total, line) => total + orderLineWeight(line), 0), 4.25);
 assert.deepEqual(mixedOrder.lines[3], {productId: productsInOrder[3].id, kind: 'other', name: 'Vasos', quantity: 4});
 const mixedGrid = rebuildOrderGrid(seed, [mixedOrder]);

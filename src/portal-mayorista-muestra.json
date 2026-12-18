@@ -1,0 +1,27 @@
+{
+  "source": "portal-mayorista-muestra",
+  "variants": [
+    {"id": "blend-casa-3kg", "product": "Blend de la Casa", "presentation": "3 kg", "unit": "bolsa", "weightKg": 3},
+    {"id": "origen-temporada-500g", "product": "Origen de temporada", "presentation": "500 g", "unit": "bolsa", "weightKg": 0.5}
+  ],
+  "orders": [
+    {
+      "id": "348",
+      "number": "#348",
+      "date": "2026-12-15",
+      "customer": "Nemo Café",
+      "status": "Pendiente",
+      "type": "Normal",
+      "lines": [{"variantId": "blend-casa-3kg", "quantity": 8}]
+    },
+    {
+      "id": "347",
+      "number": "#347",
+      "date": "2026-12-15",
+      "customer": "Café de Prueba",
+      "status": "Recibido",
+      "type": "Emergencia",
+      "lines": [{"variantId": "blend-casa-3kg", "quantity": 1}, {"variantId": "origen-temporada-500g", "quantity": 4}]
+    }
+  ]
+}

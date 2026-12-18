@@ -22,6 +22,16 @@ Las cantidades se pueden editar o pegar desde una planilla. Una celda vacía val
 
 Al agregar, editar o borrar pedidos guardados, aparece el aviso **Totales de pedidos desactualizados** y se marcan en amarillo **Pedidos y stock** y **Tueste**. **Regenerar**, tanto en el aviso como en la grilla, reconstruye las columnas a partir de los pedidos guardados y suma sus kg por café o blend. También vuelve a armar la lista de **Impresión**. Conserva **Stock actual** y **Stock tostador**. **Tueste** sigue marcado hasta regenerar las bachas en **Plan de tueste**.
 
+## Portal Mayorista
+
+En el servidor local, **Pedidos y stock → Portal Mayorista** abre una muestra con pedidos ficticios. Hacé clic en la fila de **#348** para abrir el detalle de Nemo Café. La ventanita muestra **Blend Delirante 3 kg** y **8 unidades**, igual que un pedido propio. Tildá los pedidos listos y usá **Importar seleccionados** para agregarlos a la jornada activa. Después, usá **Regenerar** desde **Pedidos y stock** para actualizar los totales y la impresión.
+
+En **Configuración** podés agregar y borrar productos y presentaciones del registro mayorista. Si borrás una entrada que aparece en un pedido del portal, ese renglón queda **Sin vincular**. Podés volver a vincularlo desde el pedido.
+
+Para hacer un vínculo, desplegá **Buscar en catálogo** o escribí parte del nombre para filtrar. **Agregar al catálogo** abre un formulario para crear un **Café fraccionado**, con el café o blend y su peso por unidad, o un **No-café**, con su nombre. Al guardar, el nuevo producto aparece como sugerencia para vincular. Los vínculos y el registro de importaciones se guardan en D1 entre jornadas.
+
+Para conectar un portal, usá [el JSON de muestra](../src/portal-mayorista-muestra.json) como ejemplo del formato que devuelve [el adaptador](../src/portal-mayorista.mjs). `source` identifica la plataforma. Cada variante tiene un ID estable, producto, presentación y unidad (`bolsa`, `kg` o `unidad`). Las bolsas incluyen `weightKg`. Cada pedido trae su ID estable para detectar duplicados, el número visible tal como llega, fecha `AAAA-MM-DD`, cliente, estado operativo, tipo y renglones con ID de variante y cantidad. La app calcula el total a preparar con las cantidades y los pesos.
+
 ## Impresión
 
 En **Pedidos y stock → Impresión**, cada pedido aparece desplegado como un ticket editable. Podés cambiar su nombre, **Ítem**, **Cantidad** y **Unidad**. La cantidad y la unidad se editan por separado. Por ejemplo, si cambiás **kg** por **un.**, el PDF usa **un.** con el mismo número. La fecha del día aparece en todas las fichas.

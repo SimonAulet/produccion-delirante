@@ -289,12 +289,41 @@ export function validateOrderPrint(tickets) {
   });
 }
 
+export function availableOrderProducts(planning) {
+  return planning.orderProducts.filter(({kind, active}) => kind !== 'bulk' || active);
+}
+
+export function wholesaleProductMatches({unit, weightKg}, product) {
+  if (!product) return false;
+  if (product.kind === 'bulk') return product.active && (!unit || unit === 'kg' || weightKg > 0);
+  return product.kind === 'package' || (product.kind === 'other' && unit !== 'kg');
+}
+
+export function wholesaleLineQuantity(variant, product, quantity) {
+  if (!wholesaleProductMatches(variant, product)) return null;
+  if (product.kind === 'bulk') {
+    const kg = quantity * (variant.unit === 'kg' ? 1 : variant.weightKg);
+    return Number.isFinite(kg) && kg > 0 ? kg : null;
+  }
+  const units = variant.unit === 'kg' ? quantity / product.weight : quantity;
+  const rounded = Math.round(units);
+  return Number.isSafeInteger(rounded) && rounded > 0 && Math.abs(rounded - units) < 1e-9 ? rounded : null;
+}
+
+function validateWholesaleReference({source, orderId, number, date, customer, status, type}) {
+  if (![source, orderId, number, customer, status, type].every(value => validName(value) && singleLine(value)) ||
+    !date || !validLotDate(date)) {
+    throw new Error('Revisá la referencia del pedido mayorista.');
+  }
+  return {source, orderId, number, date, customer, status, type};
+}
+
 export function validateOrders(orders, planning) {
   if (!Array.isArray(orders) || orders.length > 100) throw new Error('La lista admite hasta 100 pedidos.');
   validateNames(orders.map(order => order?.name), 'Pedidos');
   const ingredientIds = new Set(planning.products.map(({id}) => id));
   const legacyProducts = new Map(syncBulkProducts(planning.products, []).map(product => [product.ingredientId, product]));
-  return orders.map(({name, lines}) => {
+  return orders.map(({name, lines, wholesale}) => {
     if (!Array.isArray(lines)) throw new Error(`${name}: revisá los renglones del pedido.`);
     let total = 0;
     const validLines = lines.map(line => {
@@ -317,7 +346,7 @@ export function validateOrders(orders, planning) {
       return saved;
     });
     if (!Number.isFinite(total)) throw new Error(`${name}: la cantidad total supera el rango de cálculo.`);
-    return {name, lines: validLines};
+    return {name, lines: validLines, ...(wholesale === undefined ? {} : {wholesale: validateWholesaleReference(wholesale ?? {})})};
   });
 }
 

@@ -36,6 +36,7 @@
       <button data-tab="stock">Stock actual</button>
       <button data-tab="target">Stock tostador</button>
       <button data-tab="order-print">Impresión</button>
+      <button data-tab="wholesale" hidden>Portal Mayorista</button>
     </div>
     <button data-tab="tueste">Tueste</button>
     <div class="section-subnav" role="group" aria-label="Tueste">
@@ -83,13 +84,48 @@
 <dialog id="destination-dialog" aria-labelledby="destination-title"><form method="dialog" id="destination-form"><h2 id="destination-title">Agregar columna vacía</h2><label>Nombre del pedido<input id="destination-name" maxlength="100" required autocomplete="off"></label><p id="destination-error" role="alert"></p><div class="actions"><button type="button" id="cancel-destination">Cancelar</button><button class="primary" type="submit">Agregar</button></div></form></dialog>
 <dialog id="order-detail-dialog" aria-labelledby="order-detail-title">
   <h2 id="order-detail-title"></h2>
+  <dl id="order-detail-wholesale" class="wholesale-metadata" hidden></dl>
   <dl id="order-detail-lines"></dl>
   <p id="order-detail-empty" hidden>Este pedido está vacío.</p>
+  <p id="order-detail-error" role="alert" hidden></p>
   <div class="actions">
     <button type="button" id="close-order-detail">Cerrar</button>
     <button type="button" id="delete-order">Borrar</button>
     <button type="button" id="edit-order" class="primary">Editar pedido</button>
   </div>
+</dialog>
+<dialog id="wholesale-registry-dialog" aria-labelledby="wholesale-registry-title">
+  <form id="wholesale-registry-form" method="dialog">
+    <h2 id="wholesale-registry-title">Agregar producto al registro</h2>
+    <label>Producto del portal<input id="wholesale-registry-name" name="product" required maxlength="100" autocomplete="off"></label>
+    <label>Presentación<input name="presentation" maxlength="100" autocomplete="off"></label>
+    <p class="wholesale-form-error" id="wholesale-registry-error" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="cancel-wholesale-registry">Cancelar</button>
+      <button class="primary" type="submit">Agregar</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="wholesale-catalog-dialog" aria-labelledby="wholesale-catalog-title">
+  <form id="wholesale-catalog-form" method="dialog">
+    <h2 id="wholesale-catalog-title">Agregar al catálogo</h2>
+    <label>Tipo de producto
+      <select class="config-select" id="wholesale-catalog-kind" name="kind">
+        <option value="package">Café fraccionado</option>
+        <option value="other">No-café</option>
+      </select>
+    </label>
+    <label>Nombre del producto<input name="productName" maxlength="100" required autocomplete="off"></label>
+    <div id="wholesale-catalog-fraccionado">
+      <label>Café o blend<select class="config-select" name="ingredientId"></select></label>
+      <label>Peso por unidad (kg)<input name="weight" inputmode="decimal" autocomplete="off"></label>
+    </div>
+    <p class="wholesale-form-error" id="wholesale-catalog-error" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="cancel-wholesale-catalog">Cancelar</button>
+      <button class="primary" type="submit">Agregar producto</button>
+    </div>
+  </form>
 </dialog>
 <dialog id="order-dialog" aria-labelledby="order-title">
   <form method="dialog" id="order-form">
