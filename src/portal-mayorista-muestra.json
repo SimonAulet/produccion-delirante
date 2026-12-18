@@ -9,6 +9,7 @@
       "id": "348",
       "number": "#348",
       "date": "2026-12-15",
+      "time": "09:12",
       "customer": "Nemo Café",
       "status": "Pendiente",
       "type": "Normal",
@@ -18,8 +19,9 @@
       "id": "347",
       "number": "#347",
       "date": "2026-12-15",
+      "time": "11:40",
       "customer": "Café de Prueba",
-      "status": "Recibido",
+      "status": "Preparando",
       "type": "Emergencia",
       "lines": [{"variantId": "blend-casa-3kg", "quantity": 1}, {"variantId": "origen-temporada-500g", "quantity": 4}]
     }

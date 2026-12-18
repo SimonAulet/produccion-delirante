@@ -2,3 +2,6 @@
 /.wrangler/
 /dist/
 /jornadas.sql
+
+# Secretos locales de wrangler
+/.dev.vars

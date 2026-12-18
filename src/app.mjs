@@ -20,6 +20,7 @@ let roastCalculationOpen = false;
 let session, saveQueue = Promise.resolve(), pendingSaves = 0, saveError = null, changingSession = false;
 let historyEntries, historyRecord, historySelection, historyError = '';
 let wholesalePortal, wholesaleError = '', wholesaleResult = '', wholesaleSection = 'orders';
+let wholesaleUpdatedAt = null, wholesaleRefreshing = false;
 let wholesaleLoad = 0;
 let wholesalePickerId = 0;
 const wholesaleSelected = new Set();
@@ -255,8 +256,17 @@ function wholesaleMappingControl(variant, catalog) {
   </div>`;
 }
 
+function wholesaleLineText({variantId, quantity}, variants) {
+  const variant = variants.get(variantId);
+  if (!variant) return `${orderKg.format(quantity)} × producto desconocido`;
+  const name = esc(`${variant.product}${variant.presentation ? ` · ${variant.presentation}` : ''}`);
+  const kg = variant.unit === 'kg' ? quantity : variant.weightKg ? quantity * variant.weightKg : null;
+  return variant.unit === 'kg' ? `${orderKg.format(quantity)} kg ${name}`
+    : `${orderKg.format(quantity)} × ${name}${kg ? ` <span class="wholesale-line-kg">(${orderKg.format(kg)} kg)</span>` : ''}`;
+}
+
 function wholesaleOrderRow(order, catalog, variants, imported) {
-  const {id, number, date, customer, status, type, lines} = order;
+  const {id, number, date, time, customer, status, type, lines} = order;
   const needsMapping = !lines.length || lines.some(({variantId}) => !wholesaleLinkedProduct(variants.get(variantId), catalog));
   let invalidQuantity = false;
   const totalKg = lines.reduce((sum, {variantId, quantity}) => {
@@ -273,9 +283,12 @@ function wholesaleOrderRow(order, catalog, variants, imported) {
   return `<tr data-wholesale-row="${esc(id)}">
     <td><input type="checkbox" data-wholesale-select="${esc(id)}" aria-label="Seleccionar ${esc(number)}"${wholesaleSelected.has(id) && selectable ? ' checked' : ''}${selectable ? '' : ' disabled'}></td>
     <td><button type="button" class="text-button" data-wholesale-detail="${esc(id)}" aria-haspopup="dialog">${esc(number)}</button></td>
-    <td>${esc(wholesaleDate(date))}</td><td>${esc(customer)}</td>
-    <td><span class="wholesale-status">${esc(status)}</span></td><td>${esc(type)}</td>
+    <td class="wholesale-time">${esc(time ?? wholesaleDate(date))}</td>
+    <td class="wholesale-customer"><strong>${esc(customer)}</strong></td>
+    <td><ul class="wholesale-lines">${lines.map(line => `<li>${wholesaleLineText(line, variants)}</li>`).join('')}</ul></td>
     <td class="wholesale-quantity">${orderKg.format(totalKg)} kg</td>
+    <td>${type === 'Emergencia' ? '<span class="wholesale-status is-urgent">Emergencia</span>' : esc(type)}</td>
+    <td><span class="wholesale-status">${esc(status)}</span></td>
     <td>${imported ? '<span class="wholesale-status is-imported">Ya importado</span>' : needsMapping ? '<span class="wholesale-status needs-mapping">Sin vincular</span>'
       : invalidQuantity ? '<span class="wholesale-status needs-mapping">Revisar cantidad</span>' : 'Listo'}</td>
   </tr>`;
@@ -308,15 +321,16 @@ function wholesaleView() {
       </table></div>` : '<p class="wholesale-empty">El portal todavía no tiene productos para vincular.</p>';
     } else {
       content = externalOrders.length ? `<div class="table-wrap"><table class="wholesale-table wholesale-orders-table">
-        <thead><tr><th scope="col"><span class="sr-only">Selección</span></th><th scope="col">Pedido</th><th scope="col">Fecha</th>
-          <th scope="col">Cliente</th><th scope="col">Estado</th><th scope="col">Tipo de pedido</th><th scope="col">Total a preparar</th><th scope="col">Importación</th></tr></thead>
+        <thead><tr><th scope="col"><span class="sr-only">Selección</span></th><th scope="col">Pedido</th><th scope="col">Hora</th>
+          <th scope="col">Cliente</th><th scope="col">Productos</th><th scope="col">Total a preparar</th><th scope="col">Tipo</th><th scope="col">Estado</th><th scope="col">Importación</th></tr></thead>
         <tbody>${externalOrders.map(order => wholesaleOrderRow(order, catalog, variantsById, importedIds.has(order.id))).join('')}</tbody>
-      </table></div>` : '<p class="wholesale-empty">Acá van todos los pedidos mayoristas.</p>';
+      </table></div>` : '<p class="wholesale-empty">Todavía no entraron pedidos hoy en el Portal Mayorista.</p>';
     }
   }
   return `<section class="panel" aria-labelledby="wholesale-title">
     <div class="panel-head wholesale-header">
-      <div><h2 id="wholesale-title">Portal Mayorista</h2>${wholesalePortal?.demo ? '<p>Pedidos ficticios de muestra</p>' : ''}</div>
+      <div><h2 id="wholesale-title">Portal Mayorista</h2>${wholesalePortal ? `<p>${wholesalePortal.demo ? 'Pedidos ficticios de muestra'
+        : `Pedidos de hoy${wholesalePortal.date ? ` · ${esc(wholesaleDate(wholesalePortal.date))}` : ''}`}${wholesaleUpdatedAt ? ` · Actualizado a las ${esc(wholesaleUpdatedAt)}` : ''}</p>` : ''}</div>
       <div class="actions" role="group" aria-label="Vistas de Portal Mayorista">
         <button type="button" data-wholesale-section="orders" aria-pressed="${!config}">Pedidos</button>
         <button type="button" data-wholesale-section="config" aria-pressed="${config}">Configuración</button>
@@ -326,6 +340,7 @@ function wholesaleView() {
       ${registryHasExamples ? '<p>El registro incluye equivalencias de muestra que podés editar o borrar.</p>' : ''}
       <button type="button" id="add-wholesale-variant" aria-haspopup="dialog">Agregar producto al registro</button>
     </div>` : ''}
+    ${!config && wholesalePortal && !wholesaleError ? `<div class="wholesale-toolbar"><button type="button" id="refresh-wholesale"${wholesaleRefreshing ? ' disabled aria-busy="true"' : ''}>${wholesaleRefreshing ? 'Actualizando…' : 'Actualizar'}</button></div>` : ''}
     ${content}
     ${!config && wholesalePortal?.orders.length && !wholesaleError ? `<div class="wholesale-footer">
       <p id="wholesale-result" role="status" tabindex="-1">${esc(wholesaleResult)}</p>
@@ -352,6 +367,7 @@ async function loadWholesalePortal() {
     const portal = await d1Request('portal-mayorista');
     if (load !== wholesaleLoad) return;
     wholesalePortal = portal;
+    wholesaleUpdatedAt = new Intl.DateTimeFormat('es-AR', {timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false}).format(new Date());
   } catch (err) {
     if (load !== wholesaleLoad) return;
     wholesaleError = err.message;
@@ -1882,6 +1898,16 @@ $('#content').addEventListener('click', async e => {
         await changeWholesale('importar', 'POST', {orderIds: [...wholesaleSelected]});
       } else if (b.id === 'reload-wholesale') {
         await loadWholesalePortal();
+      } else if (b.id === 'refresh-wholesale') {
+        wholesaleRefreshing = true;
+        render();
+        try {
+          await loadWholesalePortal();
+        } finally {
+          wholesaleRefreshing = false;
+          if (tab === 'wholesale') render();
+          $('#refresh-wholesale')?.focus();
+        }
       } else if (b.dataset.wholesaleAdd !== undefined) {
         openWholesaleCatalog(b.dataset.wholesaleAdd);
       } else if (b.dataset.wholesaleUnlink !== undefined) {
