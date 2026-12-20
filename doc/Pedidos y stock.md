@@ -1,10 +1,10 @@
 # Pedidos y stock
 
-**Pedidos y stock**, **Stock actual** y **Stock tostador** comparten el resumen superior. La cantidad y los kg de pedidos incluyen **Stock tostador**. **Kg a tostar** muestra cuántos kg tostados faltan según el cálculo por café de la grilla.
+**Pedidos y stock**, **Stock inicial** y **Stock tostador** comparten el resumen superior. La cantidad y los kg de pedidos incluyen **Stock tostador**. **Kg a tostar** muestra cuántos kg tostados faltan según el cálculo por café de la grilla.
 
 El servidor local guarda la planificación en su base D1. **Exportar respaldo** descarga una copia en JSON de la planificación actual. **Importar** recupera una copia y reemplaza la planificación actual tras confirmar.
 
-La planificación abre en la jornada de hoy según la hora de Buenos Aires. Al cambiar de fecha o confirmar **Reiniciar producción**, la jornada anterior queda disponible en **Historial**. La nueva jornada conserva el pedido **Stock tostador**, empieza con el stock actual en cero y regenera el plan de tueste. Los lotes quedan con la fecha de hoy y el número vacío. Al avanzar a otra jornada se descartan las ediciones de formularios que todavía estén sin guardar.
+La planificación abre en la jornada de hoy según la hora de Buenos Aires. Al cambiar de fecha o confirmar **Reiniciar producción**, la jornada anterior queda disponible en **Historial**. La nueva jornada conserva el pedido **Stock tostador**, empieza con el stock inicial en cero y regenera el plan de tueste. Los lotes quedan con la fecha de hoy y el número vacío. Al avanzar a otra jornada se descartan las ediciones de formularios que todavía estén sin guardar.
 
 Los casilleros decimales aceptan punto o coma. Al salir del campo, `12,5` queda escrito como `12.5`, y `23.` o `23,` quedan como `23`. Los valores inválidos se marcan en rojo con el aviso **Formato inválido**. Los casilleros de la grilla guardan los cambios válidos al salir del campo.
 
@@ -14,13 +14,13 @@ La lista muestra el nombre y el peso total en kg de cada pedido. **Cargar pedido
 
 Al abrir un pedido guardado se ven los productos con su cantidad y las opciones **Editar pedido** y **Borrar**. **Guardar pedido** aplica las ediciones al pedido abierto. **Limpiar pedidos** conserva **Stock tostador** y borra los demás pedidos tras confirmar. Los pedidos anteriores al catálogo de fraccionados se muestran como granel con los kg que tenían guardados.
 
-**Actualizar stock** abre la misma carga que en **Stock actual**. **Imprimir pedidos** descarga el PDF de la lista que figura en **Impresión**.
+**Actualizar stock inicial** abre la misma carga que en **Stock inicial**. **Imprimir pedidos** descarga el PDF de la lista que figura en **Impresión**.
 
-**Ver totales** muestra los blends en las primeras filas. En cada fila, **Stock necesario directo** suma los kg pedidos, incluido **Stock tostador**. **Stock necesario blends** muestra los kg de ese café que requiere el faltante de los blends. **Falta producir** y **Excedente** comparan ambas necesidades con el stock actual. Las columnas de pedidos quedan a la derecha, con su propio desplazamiento horizontal. En pantallas angostas se muestran debajo del bloque de cálculos.
+**Ver totales** muestra los blends en las primeras filas. En cada fila, **Stock necesario directo** suma los kg pedidos, incluido **Stock tostador**. **Stock necesario blends** muestra los kg de ese café que requiere el faltante de los blends. **Falta producir** y **Excedente** comparan ambas necesidades con el stock inicial. Las columnas de pedidos quedan a la derecha, con su propio desplazamiento horizontal. En pantallas angostas se muestran debajo del bloque de cálculos.
 
 Las cantidades se pueden editar o pegar desde una planilla. Una celda vacía vale cero. Tres bolsas de 250 g cuentan como 0,75 kg de su café o blend. **+ Agregar columna vacía** agrega una columna manual y **×** quita la columna correspondiente. Las ediciones directas en la grilla actualizan el cálculo de tueste.
 
-Al agregar, editar o borrar pedidos guardados, aparece el aviso **Totales de pedidos desactualizados** y se marcan en amarillo **Pedidos y stock** y **Tueste**. **Regenerar**, tanto en el aviso como en la grilla, reconstruye las columnas a partir de los pedidos guardados y suma sus kg por café o blend. También vuelve a armar la lista de **Impresión**. Conserva **Stock actual** y **Stock tostador**. **Tueste** sigue marcado hasta regenerar las bachas en **Plan de tueste**.
+Al agregar, editar o borrar pedidos guardados, aparece el aviso **Totales de pedidos desactualizados** y se marcan en amarillo **Pedidos y stock** y **Tueste**. **Regenerar**, tanto en el aviso como en la grilla, reconstruye las columnas a partir de los pedidos guardados y suma sus kg por café o blend. También vuelve a armar la lista de **Impresión**. Conserva **Stock inicial** y **Stock tostador**. **Tueste** sigue marcado hasta regenerar las bachas en **Plan de tueste**.
 
 ## Portal Mayorista
 
@@ -44,13 +44,13 @@ Usá **+ Agregar pedido** para sumar un ticket, **+ Agregar ítem** para sumar u
 
 **Imprimir pedidos** descarga un solo PDF para la Epson, con una página de 72 mm de ancho por pedido. El largo de cada página se ajusta al contenido y deja espacio al pie. Cada página lleva el nombre del pedido y la fecha del día según la hora de Buenos Aires. Los números se alinean a la derecha y las unidades (**kg** o **un.**) arrancan en una posición fija.
 
-## Stock actual
+## Stock inicial
 
-La pestaña muestra los kg de café tostado disponibles por producto. Editar una celda fija el saldo de ese producto y lo guarda automáticamente. Una celda vacía vale cero. **Vaciar** deja en cero todos los saldos de esta pestaña.
+Cada café o blend muestra una fila editable por fecha y lote. Para sumar un lote, completá la fecha, el número y los kilos en la fila vacía. Para aplicar una diferencia al saldo de un lote, cargala en **Ajuste** y tocá **+** o **Enter**. Los kilos del stock se redondean hacia arriba a dos decimales.
 
-**Actualizar stock** abre un buscador de cafés y blends. **Guardar** reemplaza todo el stock actual con las cantidades ingresadas en kg. Si Brasil aparece en dos renglones de 3 kg y 5 kg, queda en **8 kg**. Los cafés y blends omitidos quedan en cero. Guardar la carga vacía deja todo el stock actual en cero.
+**Actualizar stock inicial** abre una carga con café, fecha, lote y peso en cada renglón. Cada renglón nuevo copia la fecha y el lote del anterior. **Tab** recorre los cuatro campos. Con **Enter** podés pasar del café al peso. Desde el peso, **Tab** y **Enter** llevan al siguiente café. **Guardar** reemplaza el stock inicial con esta carga.
 
-El botón **+**, junto al saldo de cada producto, aplica un ajuste a ese saldo. Si Brasil tiene 12 kg, un ajuste de `1.3` lo deja en 13,3 kg y uno de `-2` lo deja en 10 kg. **Stock actual** admite saldos negativos. Si el saldo queda en `-3`, el cálculo de tueste incluye 3 kg para cubrir ese faltante.
+El stock inicial empieza en cero al abrir una nueva jornada y se conserva al usar **Regenerar**. Usá **Vaciar** para ponerlo en cero durante la jornada.
 
 ## Stock tostador
 

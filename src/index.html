@@ -33,7 +33,7 @@
   <nav class="section-nav" aria-label="Secciones">
     <button data-tab="pedidos" class="active">Pedidos y stock</button>
     <div class="section-subnav" role="group" aria-label="Pedidos y stock">
-      <button data-tab="stock">Stock actual</button>
+      <button data-tab="stock">Stock inicial</button>
       <button data-tab="target">Stock tostador</button>
       <button data-tab="order-print">Impresión</button>
       <button data-tab="wholesale" hidden>Portal Mayorista</button>
@@ -149,9 +149,12 @@
         <label for="order-name">Nombre del pedido</label>
         <input id="order-name" maxlength="100" required autocomplete="off">
       </div>
-      <p id="stock-entry-hint" hidden>Al guardar, los kg ingresados reemplazan todo el stock actual. Los productos que dejes afuera quedan en cero.</p>
+      <p id="stock-entry-hint" hidden>Esta carga reemplaza todo el stock inicial. Completá fecha y lote para usar esos kilos en Fraccionado.</p>
       <p id="order-keys">Escribí para buscar. Usá Tab para elegir la sugerencia y pasar a la cantidad. Después, Tab abre otro renglón.</p>
-      <div class="order-line-labels" aria-hidden="true"><span id="order-product-label">Producto</span><span id="order-quantity-label">Cantidad</span></div>
+      <div class="order-line-labels" aria-hidden="true">
+        <span id="order-product-label">Producto</span><span class="stock-order-column">Fecha</span>
+        <span class="stock-order-column">Lote</span><span id="order-quantity-label">Cantidad</span>
+      </div>
       <div id="order-lines"></div>
     </div>
     <div class="order-dialog-footer">
@@ -163,15 +166,15 @@
     </div>
   </form>
 </dialog>
-<dialog id="stock-adjustment-dialog" aria-labelledby="stock-adjustment-title" aria-describedby="stock-adjustment-product">
-  <form id="stock-adjustment-form" method="dialog">
-    <h2 id="stock-adjustment-title">Ajustar stock</h2>
-    <p id="stock-adjustment-product"></p>
-    <label>Ajuste en kg<input id="stock-adjustment-quantity" inputmode="decimal" autocomplete="off" required autofocus></label>
-    <p id="stock-adjustment-error" role="alert"></p>
+<dialog id="portioning-stock-dialog" aria-labelledby="portioning-stock-title">
+  <form id="portioning-stock-form" method="dialog">
+    <h2 id="portioning-stock-title">Editar asignaciones de stock</h2>
+    <p id="portioning-stock-order"></p>
+    <div id="portioning-stock-fields"></div>
+    <p id="portioning-stock-error" role="alert" hidden></p>
     <div class="actions">
-      <button id="cancel-stock-adjustment" type="button">Cancelar</button>
-      <button class="primary" type="submit">Guardar ajuste</button>
+      <button id="cancel-portioning-stock" type="button">Cancelar</button>
+      <button class="primary" type="submit">Guardar asignaciones</button>
     </div>
   </form>
 </dialog>

@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,orderLineWeight,orderBalances,rebuildOrderGrid,suggestOrderPrint,addCurrentStock,replaceCurrentStock,productLots,productionDate,startProduction} from './src/model.mjs';
 import {portioningOrders, portioningBlendTotals, portioningBlendRemainder, portioningLabels, validatePortioningPrint} from './src/model.mjs';
 import {addRoastBatches, setRoastChoice, wholesaleLineQuantity} from './src/model.mjs';
+import {allocatePortioningStock, portioningStockFromLot, stockPortionWeight, updatePortioningStock} from './src/model.mjs';
+import {editCurrentStockEntry, renamePortioningStockLot, undatedCurrentStock} from './src/model.mjs';
 const originalSeed = JSON.parse(fs.readFileSync(new URL('./src/seed.json', import.meta.url)));
 const seed = validate(originalSeed);
 const c = calculate(seed);
@@ -199,6 +201,112 @@ assert.equal(portioningBlendRemainder(.3, [{weight: .1}, {weight: .2}]), 0);
 assert.deepEqual(restorePlanning(blendBackup).portioningBlends, blendSplit);
 assert.deepEqual(restorePlanning(seed).portioningBlends, {});
 assert.deepEqual(restorePlanning(startProduction(blendBackup, '2026-12-19')).portioningBlends, {});
+const portioningDay = '2026-12-20';
+const boliviaId = 6;
+const olderBolivia = {productId: boliviaId, date: '2026-12-16', number: '1480', quantity: 4};
+const datedPlanning = validate(replaceCurrentStock(seed, [olderBolivia]));
+const stockMode = {automatic: true, overrides: []};
+const boliviaPackage = (weight, quantity) => ({
+  productId: weight === 3 ? 90 : 91, ingredientId: boliviaId, name: `Bolivia ${weight} kg`, kind: 'package', weight, quantity,
+});
+const nine = {name: 'Nueve de Bolivia', lines: [boliviaPackage(3, 3)]};
+const ten = {name: 'Diez de Bolivia', lines: [boliviaPackage(3, 3), boliviaPackage(.25, 4)]};
+const other = {name: 'Mayor en total', lines: [boliviaPackage(3, 2), {productId: 2, quantity: 20}]};
+const orderStock = (requested, planning = datedPlanning, mode = stockMode) =>
+  allocatePortioningStock(planning, validateOrders(requested, planning), mode, portioningDay);
+const assignedStockKg = line => line.lots.map(({portions}) => stockPortionWeight(portions));
+assert.deepEqual(assignedStockKg(orderStock([nine]).tickets[0].lines[0]), [3]);
+assert.deepEqual(assignedStockKg(orderStock([ten]).tickets[0].lines[0]), [4]);
+const priorities = orderStock([other, nine]);
+assert.deepEqual(assignedStockKg(priorities.tickets[0].lines.find(({id}) => id === boliviaId)), []);
+assert.deepEqual(assignedStockKg(priorities.tickets[1].lines[0]), [3]);
+const splitLots = replaceCurrentStock(seed, [
+  {...olderBolivia, quantity: 2},
+  {...olderBolivia, date: '2026-12-17', number: '1483', quantity: 2},
+]);
+assert.deepEqual(assignedStockKg(orderStock([nine], splitLots).tickets[0].lines[0]), []);
+const override = {order: nine.name, productId: boliviaId, lots: []};
+const removedStock = orderStock([nine], datedPlanning, {...stockMode, overrides: [override]});
+assert.deepEqual(assignedStockKg(removedStock.tickets[0].lines[0]), []);
+const suggestion = portioningStockFromLot(removedStock.tickets[0].lines[0], removedStock.stock.get(boliviaId)[0]);
+assert.equal(stockPortionWeight(suggestion.portions), 3);
+const manualStock = {...stockMode, overrides: [{...override, lots: [suggestion]}]};
+const stockSnapshot = JSON.parse(JSON.stringify({...datedPlanning, orders: [nine], portioningStock: manualStock}));
+assert.deepEqual(restorePlanning(stockSnapshot).portioningStock, manualStock);
+assert.deepEqual(restorePlanning(stockSnapshot).planning.products.find(({id}) => id === boliviaId).stockLots,
+  [{date: olderBolivia.date, number: olderBolivia.number, quantity: 4}]);
+assert.deepEqual(assignedStockKg(orderStock([nine], datedPlanning, {automatic: false, overrides: []}).tickets[0].lines[0]), []);
+assert.equal(startProduction(stockSnapshot, '2026-12-21').products.find(({id}) => id === boliviaId).stockLots, undefined);
+const ownBlendStock = replaceCurrentStock(seed, [{...olderBolivia, productId: 1, quantity: 5}]);
+assert.deepEqual(assignedStockKg(orderStock([{name: 'Blend preparado', lines: [{productId: 1, quantity: 8}]}], ownBlendStock).tickets[0].lines[0]), [5]);
+const stock52 = replaceCurrentStock(seed, [{...olderBolivia, quantity: 5.2}]);
+const smallBolivia = {name: 'Cipolletti', lines: [boliviaPackage(3, 1)]};
+const desiredOrders = [nine, smallBolivia];
+const beforeRelease = orderStock(desiredOrders, stock52);
+close(beforeRelease.stock.get(boliviaId)[0].available, 2.2);
+const released = updatePortioningStock(stockMode, beforeRelease, nine.name, boliviaId, []);
+const afterRelease = orderStock(desiredOrders, stock52, released);
+assert.deepEqual(afterRelease.tickets.map(({lines}) => assignedStockKg(lines[0])), [[], []]);
+close(afterRelease.stock.get(boliviaId)[0].available, 5.2);
+assert.deepEqual(orderStock(desiredOrders, stock52, {...stockMode, overrides: [override]}).tickets
+  .map(({lines}) => assignedStockKg(lines[0])), [[], []]);
+const savedRelease = restorePlanning(JSON.parse(JSON.stringify({...stock52, orders: desiredOrders, portioningStock: released})));
+assert.deepEqual(orderStock(savedRelease.orders, savedRelease.planning, savedRelease.portioningStock).tickets
+  .map(({lines}) => assignedStockKg(lines[0])), [[], []]);
+const extraStock = addCurrentStock(stock52, [{...olderBolivia, quantity: 3}]);
+assert.deepEqual(orderStock(desiredOrders, extraStock, released).tickets.map(({lines}) => assignedStockKg(lines[0])), [[], [3]]);
+
+const twiceBolivia = replaceCurrentStock(seed, [
+  {...olderBolivia, quantity: 6},
+  {...olderBolivia, date: '2026-12-17', number: '1483', quantity: 3},
+]);
+let scopedStock = {automatic: false, overrides: [], retained: []};
+let allocations = orderStock(desiredOrders, twiceBolivia, scopedStock);
+const portion = (ticket, lot) => portioningStockFromLot(allocations.tickets[ticket].lines[0], allocations.stock.get(boliviaId)[lot]);
+assert.equal(stockPortionWeight(portion(0, 0).portions), 6);
+assert.equal(stockPortionWeight(portion(0, 1).portions), 3);
+scopedStock = updatePortioningStock(scopedStock, allocations, smallBolivia.name, boliviaId, [portion(1, 0)]);
+allocations = orderStock(desiredOrders, twiceBolivia, scopedStock);
+assert.equal(stockPortionWeight(portion(0, 0).portions), 3);
+scopedStock = updatePortioningStock(scopedStock, allocations, nine.name, boliviaId, [portion(0, 0)]);
+allocations = orderStock(desiredOrders, twiceBolivia, scopedStock);
+assert.equal(portion(0, 0), null);
+scopedStock = updatePortioningStock(scopedStock, allocations, smallBolivia.name, boliviaId, []);
+allocations = orderStock(desiredOrders, twiceBolivia, scopedStock);
+assert.deepEqual(assignedStockKg(allocations.tickets[0].lines[0]), [3]);
+assert.equal(stockPortionWeight(portion(0, 0).portions), 3);
+assert.equal(allocations.stock.get(boliviaId)[1].available, 3);
+const datedEntry = {date: olderBolivia.date, number: olderBolivia.number};
+const dateCorrection = {date: '2026-12-17', number: '1481'};
+const boliviaStockFor = planning => planning.products.find(({id}) => id === boliviaId);
+const increasedLot = editCurrentStockEntry(stock52, boliviaId, datedEntry, {...datedEntry, quantity: 5.2}, 1.8);
+close(boliviaStockFor(increasedLot).stock, 7);
+const correctedLot = editCurrentStockEntry(increasedLot, boliviaId, datedEntry, {...dateCorrection, quantity: 7});
+assert.deepEqual(boliviaStockFor(correctedLot).stockLots, [{...dateCorrection, quantity: 7}]);
+assert.equal(undatedCurrentStock(boliviaStockFor(correctedLot)), 0);
+assert.throws(() => editCurrentStockEntry(correctedLot, boliviaId, dateCorrection, {...dateCorrection, quantity: 7}, -8), /0 kg o más/);
+assert.throws(() => editCurrentStockEntry(correctedLot, boliviaId, undefined, {...dateCorrection, quantity: 1}), /Ya hay una fila/);
+assert.throws(() => editCurrentStockEntry(correctedLot, boliviaId, undefined, {date: '', number: '', quantity: 1}), /fecha válida/);
+const withUndated = addCurrentStock(stock52, [{productId: boliviaId, quantity: 2}]);
+const identified = editCurrentStockEntry(withUndated, boliviaId, {date: '', number: ''}, {...dateCorrection, quantity: 2});
+assert.equal(boliviaStockFor(identified).stock, boliviaStockFor(withUndated).stock);
+assert.equal(undatedCurrentStock(boliviaStockFor(identified)), 0);
+const correctedAssignment = renamePortioningStockLot(manualStock, boliviaId, datedEntry, dateCorrection);
+assert.deepEqual(orderStock([nine], correctedLot, correctedAssignment).tickets[0].lines[0].lots,
+  [{...dateCorrection, portions: [{unit: 3, quantity: 1}]}]);
+const legacyPrecision = structuredClone(datedPlanning);
+Object.assign(boliviaStockFor(legacyPrecision), {
+  stock: 20.400000000000006, stockLots: [{...datedEntry, quantity: 20.400000000000006}],
+});
+const correctedPrecision = validate(legacyPrecision);
+assert.equal(boliviaStockFor(correctedPrecision).stock, 20.41);
+assert.equal(boliviaStockFor(correctedPrecision).stockLots[0].quantity, 20.41);
+assert.equal(undatedCurrentStock(boliviaStockFor(correctedPrecision)), 0);
+const fractions = replaceCurrentStock(seed, [0.07, 0.1, 0.2].map(quantity => ({productId: boliviaId, ...datedEntry, quantity})));
+assert.equal(boliviaStockFor(fractions).stock, 0.37);
+assert.deepEqual(boliviaStockFor(rebuildOrderGrid(fractions, validateOrders([nine], fractions))).stockLots,
+  boliviaStockFor(fractions).stockLots);
+assert.equal(boliviaStockFor(startProduction(fractions, '2026-12-21')).stock, 0);
 const [labelGroup] = portioningLabels([{name: 'Lalero', lines: [
   {id: 1, name: 'Blend Delirante', quantity: 11},
   {id: 2, name: 'Brasil', quantity: 13},

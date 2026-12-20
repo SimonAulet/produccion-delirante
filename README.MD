@@ -15,7 +15,7 @@ pnpm dev:d1
 
 Abrí [la app local](http://127.0.0.1:8787). La primera jornada de una base nueva usa el catálogo y el **Stock tostador** de los datos iniciales. **Importar** permite cargar un respaldo JSON de la planificación.
 
-La app abre la jornada de hoy según la hora de Buenos Aires. **Reiniciar producción** guarda la jornada actual en **Historial** y abre otra con stock actual en cero, lotes con la fecha de hoy y el número vacío, y el plan de tueste recalculado. **Stock tostador** se conserva como primer pedido. Al cambiar la fecha, se aplica ese mismo criterio para la nueva jornada.
+La app abre la jornada de hoy según la hora de Buenos Aires. **Reiniciar producción** guarda la jornada actual en **Historial** y abre otra con stock inicial en cero, lotes con la fecha de hoy y el número vacío, y el plan de tueste recalculado. **Stock tostador** se conserva como primer pedido. Al cambiar la fecha, se aplica ese mismo criterio para la nueva jornada.
 
 La página fuente está en `src/index.html`. El arranque genera el HTML servido en `dist/client/` y usa el Worker de `src/worker.mjs` y las migraciones de `drizzle/`. Para verificar los cálculos, ejecutá `pnpm test`.
 
