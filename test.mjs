@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,orderLineWeight,orderBalances,rebuildOrderGrid,suggestOrderPrint,addCurrentStock,replaceCurrentStock,productLots,productionDate,startProduction} from './src/model.mjs';
-import {portioningOrders, portioningLabels, validatePortioningPrint} from './src/model.mjs';
+import {portioningOrders, portioningBlendTotals, portioningBlendRemainder, portioningLabels, validatePortioningPrint} from './src/model.mjs';
 import {addRoastBatches, setRoastChoice, wholesaleLineQuantity} from './src/model.mjs';
 const originalSeed = JSON.parse(fs.readFileSync(new URL('./src/seed.json', import.meta.url)));
 const seed = validate(originalSeed);
@@ -186,6 +186,19 @@ assert.deepEqual(portioningTickets[0].lines, [
   {id: 1, name: 'Blend Delirante', quantity: 2},
   {id: 6, name: 'Bolivia', quantity: 2.25},
 ]);
+const blendOrders = validateOrders([{name: 'Pedido de 75 kg', lines: [{productId: 1, quantity: 75}]}], seed);
+const [{id: portioningBlendId, total: blendTotal}] = portioningBlendTotals(seed, blendOrders);
+const olderBlendLot = {date: '2026-12-16', number: '001480', weight: 15};
+const blendSplit = {[portioningBlendId]: {current: {date: '2026-12-18'}, lots: [olderBlendLot]}};
+const blendBackup = JSON.parse(JSON.stringify({...seed, orders: blendOrders, portioningBlends: blendSplit}));
+assert.equal(blendTotal, 75);
+assert.equal(portioningBlendRemainder(blendTotal, []), 75);
+assert.equal(portioningBlendRemainder(blendTotal, [olderBlendLot]), 60);
+assert.equal(portioningBlendRemainder(10, [olderBlendLot]), -5);
+assert.equal(portioningBlendRemainder(.3, [{weight: .1}, {weight: .2}]), 0);
+assert.deepEqual(restorePlanning(blendBackup).portioningBlends, blendSplit);
+assert.deepEqual(restorePlanning(seed).portioningBlends, {});
+assert.deepEqual(restorePlanning(startProduction(blendBackup, '2026-12-19')).portioningBlends, {});
 const [labelGroup] = portioningLabels([{name: 'Lalero', lines: [
   {id: 1, name: 'Blend Delirante', quantity: 11},
   {id: 2, name: 'Brasil', quantity: 13},

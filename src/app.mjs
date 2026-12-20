@@ -1,4 +1,4 @@
-import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, setRoastChoice, addRoastBatches, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, validateOrderPrint, orderLineWeight, rebuildOrderGrid, suggestOrderPrint, addCurrentStock, replaceCurrentStock, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, availableId, syncBulkProducts, portioningOrders, portioningLabels, validatePortioningPrint, availableOrderProducts, wholesaleProductMatches, wholesaleLineQuantity} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, setRoastChoice, addRoastBatches, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, validateOrderPrint, orderLineWeight, rebuildOrderGrid, suggestOrderPrint, addCurrentStock, replaceCurrentStock, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, availableId, syncBulkProducts, portioningOrders, portioningBlendTotals, portioningBlendRemainder, validatePortioningBlends, portioningLabels, validatePortioningPrint, availableOrderProducts, wholesaleProductMatches, wholesaleLineQuantity} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
@@ -14,7 +14,7 @@ const decimalText = value => value.trim().replace(',', '.').replace(/\.$/, '');
 const esc = x => String(x).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const configTabs = ['config-coffees', 'config-products', 'config-lots'];
 let state, roastPlan, roastLabels, roastProduction, liveRoast, orders, orderPrint, totalsStale, roastPlanStale, draft, tab = 'pedidos', dirty = false;
-let portioningPrint;
+let portioningPrint, portioningBlends;
 let totalsOpen = false;
 let roastCalculationOpen = false;
 let session, saveQueue = Promise.resolve(), pendingSaves = 0, saveError = null, changingSession = false;
@@ -31,7 +31,7 @@ function notice(msg = '') {
 }
 
 function planningBackup() {
-  return {...state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction, portioningPrint};
+  return {...state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction, portioningPrint, portioningBlends};
 }
 
 async function d1Request(path, method = 'GET', payload) {
@@ -73,7 +73,7 @@ function save(message = 'Cambios guardados') {
 }
 
 function applySession({snapshot, ...metadata}) {
-  ({planning: state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction, portioningPrint} = restorePlanning(snapshot));
+  ({planning: state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction, portioningPrint, portioningBlends} = restorePlanning(snapshot));
   session = metadata;
   dirty = false;
   draft = structuredClone(state);
@@ -543,12 +543,43 @@ function ordersView() {
   <div id="order-totals"${totalsOpen ? '' : ' hidden'}>${orderGrid()}</div>`;
 }
 
+function portioningBlendLotsView({id, lot, total}) {
+  const {current, lots = []} = portioningBlends[id] ?? {};
+  const remainder = portioningBlendRemainder(total, lots);
+  const dayLot = {
+    date: current?.date ?? (lot.date || session.date),
+    number: current?.number ?? lot.number,
+    weight: Math.max(0, remainder),
+  };
+  const extras = lots.map((entry, index) => ({...entry, index})).sort((a, b) => a.date.localeCompare(b.date));
+  return `<ul class="portioning-blend-lots" role="list">
+    ${[dayLot, ...extras].map(({date, number, weight, index}) => `<li class="portioning-blend-line">
+      <strong>${orderKg.format(weight)} kg</strong>
+      <time datetime="${date}">${date.split('-').reverse().join('/')}</time>
+      <span>Lote ${esc(number || 'sin cargar')}${index === undefined ? ' · Jornada' : ''}</span>
+      ${index === undefined ? '' : `<button class="portioning-blend-icon remove-blend-lot" type="button" data-remove-portioning-blend-lot="${index}"
+        aria-label="${esc(`Eliminar lote ${number}`)}" title="Eliminar lote">×</button>`}
+    </li>`).join('')}
+  </ul>
+    ${remainder < 0 ? `<p class="portioning-blend-error">Los lotes cargados superan el total por ${orderKg.format(-remainder)} kg.</p>` : ''}
+  `;
+}
+
+function portioningBlendRow(blend) {
+  const {id, name, total} = blend;
+  if (!total && !portioningBlends[id]?.lots.length) return '';
+  return `<li data-portioning-blend="${id}">
+    <div class="order-row"><span>${esc(name)}</span><strong>${orderKg.format(total)} kg</strong></div>
+    <div class="portioning-blend-details">
+      <div data-portioning-blend-lots>${portioningBlendLotsView(blend)}</div>
+      <div data-portioning-blend-editor></div>
+      <button class="portioning-blend-add" type="button" data-add-portioning-blend-lot>+ Agregar lote</button>
+    </div>
+  </li>`;
+}
+
 function portioningView() {
-  const {products} = rebuildOrderGrid(state, orders);
-  const blends = products.filter(({components}) => components).map(({name, orders: quantities}) => {
-    const kg = quantities.reduce((sum, quantity) => sum + quantity, 0);
-    return kg > 0 ? `<li class="order-row"><span>${esc(name)}</span><strong>${orderKg.format(kg)} kg</strong></li>` : '';
-  }).join('');
+  const blends = portioningBlendTotals(state, orders).map(portioningBlendRow).join('');
 
   return `<section class="panel order-overview" aria-labelledby="portioning-blends-heading">
     <div class="panel-head"><h2 id="portioning-blends-heading">Blends a preparar</h2></div>
@@ -558,6 +589,88 @@ function portioningView() {
     <div class="panel-head"><h2 id="portioning-orders-heading">Café por pedido</h2></div>
     ${orders.length ? `<ul class="order-list" role="list">${orders.map(orderRow).join('')}</ul>` : '<p class="order-list-empty">No hay pedidos cargados.</p>'}
   </section>`;
+}
+
+function showPortioningBlendEditor(row, name) {
+  const editor = row.querySelector('[data-portioning-blend-editor]');
+  if (!editor.firstElementChild) {
+    editor.innerHTML = `<form class="portioning-blend-form" data-portioning-blend-form aria-label="${esc(`Agregar lote de ${name}`)}">
+      <div class="portioning-blend-line">
+        <label>Peso (kg)<input name="weight" inputmode="decimal" autocomplete="off" required></label>
+        <label>Fecha<input type="date" name="date" min="0001-01-01" max="9999-12-31" required></label>
+        <label>Lote<input name="number" maxlength="100" autocomplete="off" required></label>
+        <div class="portioning-blend-controls">
+          <button class="portioning-blend-icon" type="button" data-cancel-portioning-blend aria-label="Cancelar" title="Cancelar">×</button>
+          <button class="portioning-blend-icon primary" type="submit" aria-label="Guardar lote" title="Guardar lote">✓</button>
+        </div>
+      </div>
+      <p class="portioning-blend-error" role="alert" hidden></p>
+    </form>`;
+    row.querySelector('[data-add-portioning-blend-lot]').hidden = true;
+  }
+  editor.querySelector('input').focus();
+}
+
+function closePortioningBlendEditor(row) {
+  row.querySelector('[data-portioning-blend-editor]').replaceChildren();
+  row.querySelector('[data-add-portioning-blend-lot]').hidden = false;
+}
+
+function savePortioningBlend(row, blend, detail, message) {
+  portioningBlends = validatePortioningBlends({...portioningBlends, [blend.id]: detail}, state);
+  save(message);
+  notice();
+  if (!blend.total && !detail.lots.length) {
+    const list = row.parentElement;
+    row.remove();
+    if (!list.children.length) render();
+    $('[data-tab="fraccionado"]').focus({preventScroll: true});
+    return;
+  }
+  row.querySelector('[data-portioning-blend-lots]').innerHTML = portioningBlendLotsView(blend);
+}
+
+function editPortioningBlend(row, button) {
+  if (changingSession || button.type === 'submit') return;
+  if (button.hasAttribute('data-cancel-portioning-blend')) {
+    closePortioningBlendEditor(row);
+    row.querySelector('[data-add-portioning-blend-lot]').focus({preventScroll: true});
+    return;
+  }
+  const id = Number(row.dataset.portioningBlend);
+  const blend = portioningBlendTotals(state, orders).find(blend => blend.id === id);
+  const index = button.dataset.removePortioningBlendLot;
+  if (index === undefined) {
+    showPortioningBlendEditor(row, blend.name);
+    return;
+  }
+  const detail = portioningBlends[id];
+  savePortioningBlend(row, blend, {...detail, lots: detail.lots.toSpliced(Number(index), 1)}, 'Lote eliminado del desglose');
+  if (row.isConnected) {
+    const next = row.querySelector('[data-remove-portioning-blend-lot]') ??
+      row.querySelector('[data-portioning-blend-form] input, [data-add-portioning-blend-lot]:not([hidden])');
+    next.focus({preventScroll: true});
+  }
+}
+
+function submitPortioningBlend(form) {
+  if (changingSession) return;
+  const row = form.closest('[data-portioning-blend]');
+  const id = Number(row.dataset.portioningBlend);
+  const blend = portioningBlendTotals(state, orders).find(blend => blend.id === id);
+  const {date, number, weight} = form.elements;
+  const detail = portioningBlends[id] ?? {lots: []};
+  const kg = numeric(weight.value);
+  const lotNumber = number.value.trim();
+  if (!kg) throw new Error('Ingresá un peso mayor a 0 kg.');
+  if (!lotNumber) throw new Error('Ingresá el número de lote.');
+  const lots = [...detail.lots, {date: date.value, number: lotNumber, weight: kg}];
+  if (portioningBlendRemainder(blend.total, lots) < 0) {
+    throw new Error(`La suma de los lotes adicionales supera los ${orderKg.format(blend.total)} kg de ${blend.name}.`);
+  }
+  savePortioningBlend(row, blend, {...detail, lots}, 'Desglose guardado');
+  closePortioningBlendEditor(row);
+  row.querySelector('[data-add-portioning-blend-lot]').focus({preventScroll: true});
 }
 
 function portioningTickets() {
@@ -1655,6 +1768,17 @@ document.addEventListener('focusout', e => {
 });
 
 $('#content').addEventListener('submit', e => {
+  if (e.target.matches('[data-portioning-blend-form]')) {
+    e.preventDefault();
+    try {
+      submitPortioningBlend(e.target);
+    } catch (err) {
+      const message = e.target.querySelector('[role="alert"]');
+      message.textContent = err.message;
+      message.hidden = false;
+    }
+    return;
+  }
   if (e.target.id !== 'portioning-limits') return;
   e.preventDefault();
   try {
@@ -1836,6 +1960,7 @@ function saveConfig() {
   validateOrders(orders, next);
   const coffeeIds = new Set(next.origins.map(({id}) => id));
   roastPlan = roastPlan.filter(({coffeeId}) => coffeeId === undefined || coffeeIds.has(coffeeId));
+  portioningBlends = validatePortioningBlends(portioningBlends, next);
   state = next;
   draft = structuredClone(state);
   dirty = false;
@@ -1887,6 +2012,7 @@ $('#content').addEventListener('click', async e => {
   }
   const b = e.target.closest('button');
   if (!b) return;
+  const blendRow = b.closest('[data-portioning-blend]');
   if (b.id === 'discard-config') {
     if (dirty && !confirm('¿Descartar los cambios sin guardar?')) return;
     draft = structuredClone(state);
@@ -2011,6 +2137,8 @@ $('#content').addEventListener('click', async e => {
       if (!confirm('¿Borrar los demás pedidos y conservar Stock tostador?')) return;
       deleteOrders([], 'Pedidos borrados');
       $('#load-order').focus();
+    } else if (blendRow) {
+      editPortioningBlend(blendRow, b);
     } else if (b.dataset.viewOrder !== undefined) {
       showOrderDetail(Number(b.dataset.viewOrder));
     } else if (b.id === 'add-destination') {
@@ -2572,7 +2700,7 @@ $('#file').onchange = async e => {
     if (file.size > 10e6) throw new Error('El respaldo supera el tamaño permitido.');
     const restored = restorePlanning(JSON.parse(await file.text()));
     if (!confirm('Importar reemplazará toda la planificación actual, incluidos los cambios sin guardar. ¿Continuar?')) return;
-    ({planning: state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction, portioningPrint} = restored);
+    ({planning: state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction, portioningPrint, portioningBlends} = restored);
     save();
     dirty = false;
     draft = structuredClone(state);

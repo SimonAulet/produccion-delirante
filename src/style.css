@@ -159,7 +159,7 @@ html { scroll-padding-top: 120px; }
   border-radius: 0;
 }
 .order-row:focus-visible { outline-offset: -3px; }
-.order-list li + li { border-top: 1px solid #e9eef2; }
+.order-list > li + li { border-top: 1px solid #e9eef2; }
 .order-row span { overflow-wrap: anywhere; }
 .order-row strong { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 button.order-row::after {
@@ -474,6 +474,46 @@ button.order-row::after {
 .order-print-table input, .order-print-table [data-print-order-field="unit"] { font-weight: 650; }
 .order-print-table .remove { width: 100%; margin: 0; }
 .order-print-add-line { margin-top: 8px; padding: 6px 8px; font-size: .8125rem; }
+.portioning-blend-details { padding: 0 24px 14px; }
+.portioning-blend-lots { list-style: none; margin: 0; padding: 0; }
+.portioning-blend-line {
+  display: grid;
+  grid-template-columns: minmax(64px, 108px) minmax(112px, 152px) minmax(0, 1fr) minmax(34px, auto);
+  gap: 8px;
+  align-items: center;
+  padding: 4px 0;
+  color: #526779;
+  font-size: .875rem;
+}
+.portioning-blend-lots li + li { border-top: 1px solid #e9eef2; }
+.portioning-blend-line > span { overflow-wrap: anywhere; }
+.portioning-blend-line strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.portioning-blend-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  font-size: 1rem;
+}
+.remove-blend-lot { color: #a22d19; }
+.remove-blend-lot:hover { background: #fff0ed; }
+.portioning-blend-add { margin-top: 8px; }
+.portioning-blend-form { margin-top: 5px; }
+.portioning-blend-form .portioning-blend-line { align-items: end; }
+.portioning-blend-form label { display: grid; gap: 4px; min-width: 0; }
+.portioning-blend-form input {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 4px 6px;
+  border: 1px solid #bdcad5;
+  border-radius: 5px;
+  color: var(--ink);
+}
+.portioning-blend-form input[name="weight"] { font-weight: 700; }
+.portioning-blend-controls { display: flex; justify-content: flex-end; gap: 4px; }
+.portioning-blend-error { margin: 4px 0 0; color: #a22d19; font-size: .875rem; }
 .portioning-ticket-cards { padding: 16px; }
 .portioning-ticket-cards h3 { overflow-wrap: anywhere; }
 .portioning-ticket-cards .order-print-table th:last-child { width: 30%; }
@@ -588,6 +628,15 @@ button.order-row::after {
   .production-summary strong { margin-top: 3px; font-size: 1.3rem; }
   .roast-cards { padding-inline: 16px; }
   .order-row, .order-list-empty, #order-title, .order-dialog-body, .order-dialog-footer { padding-inline: 16px; }
+  .portioning-blend-details { padding-inline: 16px; }
+  .portioning-blend-line {
+    grid-template-columns: minmax(44px, .65fr) minmax(74px, .9fr) minmax(0, 1fr) 30px;
+    column-gap: 5px;
+    font-size: .8125rem;
+  }
+  .portioning-blend-icon { width: 30px; }
+  .portioning-blend-form .portioning-blend-line { grid-template-columns: minmax(44px, .65fr) minmax(96px, 1fr) minmax(0, 1fr); }
+  .portioning-blend-controls { grid-column: 1 / -1; }
   #add-destination { flex-shrink: 1; }
   .config-toolbar { flex-direction: column; gap: 10px; }
   :is(.coffee-table, .lot-config-table, .order-product-table) :is(th, td):first-child { position: static; min-width: 0; padding-left: 12px; }
@@ -595,6 +644,10 @@ button.order-row::after {
   .blend { padding: 16px; }
   .blend-component { grid-template-columns: minmax(0, 1fr) 75px auto; gap: 6px; }
   .blend-component button { padding: 8px; }
+}
+@media (max-width: 400px) {
+  .portioning-blend-form .portioning-blend-line { grid-template-columns: minmax(0, .85fr) minmax(96px, 1fr); }
+  .portioning-blend-controls { grid-column: 2; }
 }
 @media print {
   :root { background: white; }

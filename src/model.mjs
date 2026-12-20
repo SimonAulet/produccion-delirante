@@ -403,6 +403,45 @@ export function portioningOrders(planning, orders) {
   }));
 }
 
+export function portioningBlendTotals(planning, orders) {
+  return productLots(rebuildOrderGrid(planning, orders)).flatMap(({product, lot}) => {
+    if (!product.components) return [];
+    const {id, name, orders: weights} = product;
+    return [{id, name, lot, total: weights.reduce((sum, weight) => sum + weight, 0)}];
+  });
+}
+
+export function portioningBlendRemainder(total, lots) {
+  const assigned = lots.reduce((sum, {weight}) => sum + weight, 0);
+  const remainder = total - assigned;
+  const tolerance = Math.min(total, assigned) * Number.EPSILON * 4;
+  return Math.abs(remainder) <= tolerance ? 0 : remainder;
+}
+
+export function validatePortioningBlends(data = {}, {products}) {
+  const error = 'El desglose de blends del respaldo no es válido.';
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error(error);
+  return Object.fromEntries(products.flatMap(({id, components}) => {
+    if (!components || !Object.hasOwn(data, id)) return [];
+    const {current = {}, lots} = data[id] ?? {};
+    if (!Array.isArray(lots) || !current || typeof current !== 'object' || Array.isArray(current)) throw new Error(error);
+    const {date, number} = current;
+    if ((date !== undefined && (!date || !validLotDate(date))) ||
+      (number !== undefined && (!singleLine(number) || number.length > 100))) throw new Error(error);
+    const validCurrent = {};
+    if (date !== undefined) validCurrent.date = date;
+    if (number !== undefined) validCurrent.number = number.trim();
+    const validLots = lots.map(lot => {
+      const {date, number, weight} = lot ?? {};
+      if (!date || !validLotDate(date) || !validName(number) || !singleLine(number) ||
+        !nonnegative(weight) || weight === 0) throw new Error(error);
+      return {date, number: number.trim(), weight};
+    });
+    if (!validLots.length && date === undefined && number === undefined) return [];
+    return [[id, {current: validCurrent, lots: validLots}]];
+  }));
+}
+
 export function validatePortioningPrint({minimum = 3, maximum = 10, selections = {}} = {}) {
   if (!nonnegative(minimum) || !nonnegative(maximum) || maximum === 0) {
     throw new Error('Ingresá un mínimo de 0 kg o más y un máximo mayor que 0 kg.');
@@ -683,7 +722,8 @@ export function restorePlanning(data) {
     ? validateRoastProduction(data.roastProduction)
     : suggestRoastProduction(planning, roastPlan);
   const portioningPrint = validatePortioningPrint(data.portioningPrint);
-  return {planning, orders, orderPrint, totalsStale, roastPlan, roastPlanStale, roastLabels, roastProduction, portioningPrint};
+  const portioningBlends = validatePortioningBlends(data.portioningBlends, planning);
+  return {planning, orders, orderPrint, totalsStale, roastPlan, roastPlanStale, roastLabels, roastProduction, portioningPrint, portioningBlends};
 }
 
 export function resetLots(lots, date) {
