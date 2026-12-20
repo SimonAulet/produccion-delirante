@@ -17,7 +17,7 @@ El cálculo usa primero el stock de cada blend para cubrir sus pedidos, incluido
 
 ## Lotes y fechas
 
-**Ingresar lote**, en **Plan de tueste**, abre la carga del lote **General** con el número vacío y la fecha de hoy. Al guardar, el cambio aparece en **Lotes y fechas**.
+En **Plan de tueste**, **Ingresar lote** aparece con el color de advertencia de **Regenerar** cuando el lote **General** está vacío. Una vez cargado, el botón pasa a **Actualizar lotes**. La ventana muestra los mismos lotes, números y fechas que **Lotes y fechas**. Usá **Guardar lotes** para aplicar los cambios.
 
 Los cambios en **Lotes y fechas** se guardan automáticamente. Cuando cambia el número o la fecha que se imprime del lote **General**, se actualizan el ticket y las etiquetas con las bachas vigentes.
 

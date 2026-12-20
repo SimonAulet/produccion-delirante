@@ -189,7 +189,13 @@ function refreshToday() {
 
 function refreshSummary() {
   refreshToday();
-  $('#summary-general-lot').textContent = state.lots[0].number || 'Sin cargar';
+  const generalNumber = state.lots[0].number;
+  $('#summary-general-lot').textContent = generalNumber || 'Sin cargar';
+  const lotButton = $('#load-roast-lot');
+  if (lotButton) {
+    lotButton.textContent = generalNumber ? 'Actualizar lotes' : 'Ingresar lote';
+    lotButton.classList.toggle('warning-action', !generalNumber);
+  }
   const inOrders = ['pedidos', 'stock', 'target'].includes(tab);
   $('#production-summary').hidden = !inOrders;
   $('#roast-summary').hidden = tab !== 'tueste' || !liveRoast;
@@ -954,26 +960,29 @@ async function downloadPrint(button) {
   }
 }
 
-function roastLotsView() {
+function roastLotFields() {
   const productNames = new Map(state.lots.map(({id}) => [id, []]));
   for (const {product, lot} of productLots(state)) productNames.get(lot.id).push(product.name);
-  const fields = state.lots.map(({id, name, number, date}) => {
+  return state.lots.map(({id, name, number, date}) => {
     const products = productNames.get(id);
     return `<fieldset class="roast-lot">
       <legend>${esc(name)}</legend>
       <div class="roast-lot-inputs">
-        <label>Número de lote<input data-lot-id="${id}" data-lot-field="number" value="${esc(number)}" maxlength="100" autocomplete="off"></label>
-        <label>Fecha<input type="date" data-lot-id="${id}" data-lot-field="date" value="${esc(date)}" min="0001-01-01" max="9999-12-31"></label>
+        <label>Número de lote<input name="number-${id}" data-lot-id="${id}" data-lot-field="number" value="${esc(number)}" maxlength="100" autocomplete="off"></label>
+        <label>Fecha<input type="date" name="date-${id}" data-lot-id="${id}" data-lot-field="date" value="${esc(date)}" min="0001-01-01" max="9999-12-31"></label>
       </div>
       <p>${products.length ? `Productos asignados: ${esc(products.join(', '))}` : 'Sin productos asignados.'}</p>
     </fieldset>`;
   }).join('');
+}
+
+function roastLotsView() {
   return `<section class="panel" aria-labelledby="roast-lots-title">
     <div class="panel-head">
       <h2 id="roast-lots-title">Lotes y fechas</h2>
       <button id="reset-roast-lots" class="clear-action" type="button">Reiniciar lotes</button>
     </div>
-    <div class="roast-lot-fields">${fields}</div>
+    <div class="roast-lot-fields">${roastLotFields()}</div>
   </section>`;
 }
 
@@ -1003,9 +1012,9 @@ const roastLotDialog = $('#roast-lot-dialog');
 const roastLotForm = $('#roast-lot-form');
 const roastLotError = $('#roast-lot-error');
 
-function openRoastLot() {
-  roastLotForm.reset();
-  roastLotForm.elements.date.value = productionDate();
+function openRoastLot(title) {
+  $('#roast-lot-title').textContent = title;
+  $('#roast-lot-fields').innerHTML = roastLotFields();
   roastLotError.hidden = true;
   roastLotDialog.showModal();
 }
@@ -1015,10 +1024,12 @@ roastLotForm.onsubmit = e => {
   e.preventDefault();
   if (changingSession) return;
   try {
-    const {number, date} = roastLotForm.elements;
-    if (!number.value.trim()) throw new Error('Ingresá el número de lote.');
-    const [general, ...otherLots] = state.lots;
-    saveRoastLots([{...general, number: number.value, date: date.value}, ...otherLots], 'Lote General guardado');
+    const fields = new FormData(roastLotForm);
+    saveRoastLots(state.lots.map(lot => ({
+      ...lot,
+      number: fields.get(`number-${lot.id}`),
+      date: fields.get(`date-${lot.id}`),
+    })));
     roastLotDialog.close();
     notice();
   } catch (err) {
@@ -1926,7 +1937,7 @@ $('#content').addEventListener('click', async e => {
       if (b.id === 'save-config') saveConfig();
       else editCatalog(b);
     } else if (b.id === 'load-roast-lot') {
-      openRoastLot();
+      openRoastLot(b.textContent);
     } else if (b.id === 'load-manual-roast') {
       openManualRoast();
     } else if (b.id === 'reset-roast-lots') {

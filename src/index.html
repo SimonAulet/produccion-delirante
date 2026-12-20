@@ -61,12 +61,11 @@
 <dialog id="roast-lot-dialog" aria-labelledby="roast-lot-title">
   <form id="roast-lot-form" method="dialog">
     <h2 id="roast-lot-title">Ingresar lote</h2>
-    <label>Número de lote General<input name="number" maxlength="100" autocomplete="off" required autofocus></label>
-    <label>Fecha<input type="date" name="date" min="0001-01-01" max="9999-12-31" required></label>
+    <div id="roast-lot-fields" class="roast-lot-fields"></div>
     <p id="roast-lot-error" role="alert" hidden></p>
     <div class="actions">
       <button id="cancel-roast-lot" type="button">Cancelar</button>
-      <button class="primary" type="submit">Guardar lote</button>
+      <button class="primary" type="submit">Guardar lotes</button>
     </div>
   </form>
 </dialog>
