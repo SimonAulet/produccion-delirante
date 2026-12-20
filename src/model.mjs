@@ -644,7 +644,24 @@ export function updatePortioningStock(settings, allocation, order, productId, lo
   return {...settings, overrides, retained};
 }
 
-export function allocatePortioningStock(planning, orders, settings, day) {
+export function retainPortioningOrderStock(settings, allocation, productId) {
+  const retained = allocation.retained.filter(group => group.productId !== productId);
+  if (settings.automatic) {
+    retained.push(retainPortioningStock(productId, allocation.basis(productId), allocation.tickets, settings.overrides));
+  }
+  return {...settings, retained};
+}
+
+function portioningInventory(planning, day) {
+  return new Map(planning.products.map(product => [
+    product.id,
+    (product.stockLots ?? []).filter(({date}) => date <= day).map(lot => ({
+      ...lot, available: lot.quantity,
+    })).sort((a, b) => a.date.localeCompare(b.date)),
+  ]));
+}
+
+export function allocatePortioningStock(planning, orders, settings, day, inventory = portioningInventory(planning, day)) {
   const ingredients = productLots(planning);
   const products = new Map(planning.products.map(product => [product.id, product]));
   const demands = portioningStockDemand(orders);
@@ -654,17 +671,12 @@ export function allocatePortioningStock(planning, orders, settings, day) {
     retained = [];
     if (settings.automatic && settings.overrides.length) {
       // Un ajuste anterior a las reservas guardadas no debe reasignar lo que liberó.
-      const baseline = allocatePortioningStock(planning, orders, {automatic: true, overrides: [], retained: []}, day);
+      const baseline = allocatePortioningStock(planning, orders, {automatic: true, overrides: [], retained: []}, day, inventory);
       const edited = new Set(settings.overrides.map(({productId}) => productId).filter(id => products.has(id)));
       retained = [...edited].map(id => retainPortioningStock(id, basis(id), baseline.tickets, settings.overrides));
     }
   }
-  const stock = new Map(ingredients.map(({product}) => [
-    product.id,
-    (product.stockLots ?? []).filter(({date}) => date <= day).map(lot => ({
-      ...lot, available: lot.quantity,
-    })).sort((a, b) => a.date.localeCompare(b.date)),
-  ]));
+  const stock = new Map(Array.from(inventory, ([id, lots]) => [id, lots.map(lot => ({...lot}))]));
   const byProduct = new Map(ingredients.map(({product}) => [product.id, []]));
   const overrides = new Map(settings.overrides.map(entry => [orderStockKey(entry.order, entry.productId), entry.lots]));
   const reserved = new Map(retained.flatMap(({allocations}) => allocations.map(entry => [orderStockKey(entry.order, entry.productId), entry.lots])));
@@ -731,12 +743,194 @@ export function portioningBlendRemainder(total, lots) {
   return Math.abs(remainder) <= tolerance ? 0 : remainder;
 }
 
+export function validateBlendComponentStock(entries = [], planning) {
+  if (!Array.isArray(entries)) throw new Error('Las asignaciones de componentes del blend no son válidas.');
+  const ingredients = new Map(planning.products.filter(({coffeeId}) => coffeeId !== undefined).map(({id, coffeeId}) => [id, coffeeId]));
+  const recipes = new Map(planning.products.filter(({components}) => components).map(({id, components}) => [
+    id, new Set(components.map(({coffeeId}) => coffeeId)),
+  ]));
+  return entries.filter(({blendId, productId}) => recipes.get(blendId)?.has(ingredients.get(productId))).map(entry => {
+    const {blendId, productId, lots, basis} = entry;
+    if (!Array.isArray(lots)) throw new Error('Los lotes del componente no son válidos.');
+    const validLots = lots.map(({batch, date, number, quantity}) => {
+      if (!['day', 'stock'].includes(batch) && !/^manual:\d+$/.test(batch)) throw new Error('La tanda de blend no es válida.');
+      if (!nonnegative(quantity) || !quantity) throw new Error('Los kilos de un componente deben ser mayores a cero.');
+      return {batch, ...datedStockLot(date, number), quantity};
+    });
+    return {blendId, productId, lots: validLots, ...(typeof basis === 'string' && {basis})};
+  });
+}
+
+function consumeBlendStock(lots, maximum, selected) {
+  const assigned = [];
+  for (const lot of lots) {
+    const quantity = Math.min(maximum, lot.available, selected ?? lot.available);
+    if (quantity <= 0) continue;
+    assigned.push({date: lot.date, number: lot.number, quantity});
+    maximum = Math.max(0, subtractWeight(maximum, quantity));
+    lot.available = Math.max(0, subtractWeight(lot.available, quantity));
+  }
+  return assigned;
+}
+
+const totalBlendStock = lots => lots.reduce((sum, {quantity}) => sum + quantity, 0);
+
+function combineBlendStock(lots) {
+  const combined = new Map();
+  for (const lot of lots) {
+    const key = JSON.stringify([lot.batch, lot.date, lot.number]);
+    combined.set(key, {...lot, quantity: (combined.get(key)?.quantity ?? 0) + lot.quantity});
+  }
+  return [...combined.values()];
+}
+
+export function renameBlendComponentStockLot(entries, productId, previous, replacement) {
+  return entries.map(entry => entry.productId !== productId ? entry : {...entry, lots: combineBlendStock(entry.lots.map(lot =>
+    stockLotKey(lot) === stockLotKey(previous) ? {...lot, ...replacement} : lot
+  ))});
+}
+
+function splitBlendStock(lots, limit) {
+  const used = [];
+  const extra = [];
+  for (const lot of lots) {
+    const quantity = Math.min(limit, lot.quantity);
+    const leftover = Math.max(0, subtractWeight(lot.quantity, quantity));
+    if (quantity) used.push({...lot, quantity});
+    if (leftover) extra.push({...lot, quantity: leftover});
+    limit = Math.max(0, subtractWeight(limit, quantity));
+  }
+  return {used, extra};
+}
+
+export function allocateFraccionado(planning, orders, settings, blendLots, componentStock, day) {
+  const inventory = portioningInventory(planning, day);
+  const ingredients = productLots(planning);
+  const recipeCoffees = new Map(ingredients.filter(({product}) => product.coffeeId !== undefined)
+    .map(entry => [entry.product.coffeeId, entry]));
+  for (const coffee of planning.origins) {
+    if (!recipeCoffees.has(coffee.id)) {
+      recipeCoffees.set(coffee.id, {product: {id: -coffee.id, name: coffee.name}, lot: planning.lots.find(lot => lot.id === coffee.lotId)});
+    }
+  }
+  const blends = portioningBlendTotals(planning, orders);
+  const prepared = new Map();
+  if (blends.some(({id, total}) => total > 0 && inventory.get(id).length)) {
+    const {tickets} = allocatePortioningStock(planning, orders, settings, day, inventory);
+    const blendIds = new Set(blends.map(({id}) => id));
+    for (const {lines} of tickets) {
+      for (const {id, lots} of lines) {
+        if (blendIds.has(id)) {
+          prepared.set(id, (prepared.get(id) ?? 0) + lots.reduce((sum, lot) => sum + stockPortionWeight(lot.portions), 0));
+        }
+      }
+    }
+  }
+  const recipes = new Map(planning.products.filter(({components}) => components).map(({id, components}) => [id, components]));
+  const work = blends.flatMap(blend => {
+    const {id} = blend;
+    const manual = (blendLots[id]?.lots ?? []).map((lot, index) => ({...lot, key: `manual:${index}`, index}));
+    const total = Math.max(0, subtractWeight(blend.total, prepared.get(id) ?? 0));
+    const remainder = portioningBlendRemainder(total, manual);
+    if (!total && !manual.length) return [];
+    const components = recipes.get(id).filter(({share}) => share > 0).map(({coffeeId, share}) => {
+      const {product, lot} = recipeCoffees.get(coffeeId);
+      return {id: product.id, name: product.name, number: lot.number, share, pools: new Map()};
+    });
+    return [{...blend, total, remainder, manual, components}];
+  });
+
+  function basis(id) {
+    const product = planning.products.find(product => product.id === id);
+    return JSON.stringify([
+      (product?.stockLots ?? []).map(({date, number, quantity}) => [date, number, quantity]),
+      work.flatMap(({id: blendId, remainder, manual, components}) => {
+        const component = components.find(component => component.id === id);
+        return component ? [[blendId, remainder, manual.map(({weight}) => weight), component.share]] : [];
+      }),
+    ]);
+  }
+
+  const edits = new Map(componentStock.filter(entry => entry.basis === undefined || entry.basis === basis(entry.productId))
+    .map(entry => [JSON.stringify([entry.blendId, entry.productId]), entry]));
+  for (const blend of work) {
+    for (const component of blend.components) {
+      const edit = edits.get(JSON.stringify([blend.id, component.id]));
+      if (!edit) continue;
+      const lots = inventory.get(component.id) ?? [];
+      const mainLimit = Math.max(0, blend.remainder) * component.share;
+      let remaining = mainLimit;
+      for (const {batch, quantity, ...ref} of edit.lots) {
+        const isMain = batch === 'day' || batch === 'stock';
+        const maximum = isMain ? remaining : (blend.manual.find(row => row.key === batch)?.weight ?? 0) * component.share;
+        const already = component.pools.get(batch) ?? [];
+        const ask = isMain ? maximum : Math.max(0, subtractWeight(maximum, totalBlendStock(already)));
+        const assigned = consumeBlendStock(lots.filter(lot => stockLotKey(lot) === stockLotKey(ref)), ask, quantity);
+        component.pools.set(batch, [...already, ...assigned]);
+        if (isMain) remaining = Math.max(0, subtractWeight(remaining, totalBlendStock(assigned)));
+      }
+    }
+  }
+  for (const blend of work) {
+    for (const component of blend.components) {
+      if (edits.has(JSON.stringify([blend.id, component.id]))) continue;
+      const maximum = Math.max(0, blend.remainder) * component.share;
+      component.pools.set('stock', consumeBlendStock(inventory.get(component.id) ?? [], maximum));
+    }
+  }
+
+  const batches = work.map(blend => {
+    const remainder = Math.max(0, blend.remainder);
+    const stockWeight = Math.min(remainder, ...blend.components.map(({share, pools}) => totalBlendStock(pools.get('stock') ?? []) / share));
+    const currentWeight = Math.max(0, subtractWeight(remainder, stockWeight));
+    const lotRows = [
+      {key: 'day', weight: currentWeight, date: blend.lot.date || day, number: blend.lot.number},
+      {key: 'stock', weight: stockWeight, date: '', number: '', ...blendLots[blend.id]?.stock},
+      ...blend.manual.toSorted((a, b) => a.date.localeCompare(b.date)),
+    ];
+    const split = new Map(blend.components.map(({id, share, pools}) => [id, splitBlendStock(pools.get('stock') ?? [], stockWeight * share)]));
+    const hasStock = blend.components.some(({id, pools}) =>
+      inventory.get(id)?.length || pools.get('day')?.length || pools.get('stock')?.length
+    );
+    return {...blend, rows: lotRows.filter(({key}) => key !== 'stock' || hasStock).map(row => {
+      const components = blend.components.map(({id, name, number, share, pools}) => {
+        const {used, extra} = split.get(id);
+        const assigned = row.key === 'stock' ? used : combineBlendStock([...(pools.get(row.key) ?? []), ...(row.key === 'day' ? extra : [])]);
+        const total = row.weight * share;
+        const mainStock = totalBlendStock(pools.get('day') ?? []) + totalBlendStock(pools.get('stock') ?? []);
+        const today = Math.max(0, subtractWeight(total, totalBlendStock(assigned)));
+        const room = row.key === 'stock' ? Math.max(0, subtractWeight(remainder * share, mainStock)) : today;
+        return {id, name, number, total, today, room, assigned};
+      });
+      const older = components.reduce((sum, {assigned}) => sum + totalBlendStock(assigned.filter(({date}) => date !== day)), 0);
+      const limit = row.weight * .15;
+      return {...row, components, warning: row.key === 'day' && subtractWeight(older, limit) > 0 ? older / row.weight : 0};
+    })};
+  });
+  return {...allocatePortioningStock(planning, orders, settings, day, inventory), blends: batches, blendBasis: basis,
+    componentStock: [...edits.values()]};
+}
+
+export function updateBlendComponentStock(allocation, blendId, batch, productId, lots) {
+  const affected = allocation.blends.filter(blend => blend.components.some(component => component.id === productId));
+  const ids = new Set(affected.map(({id}) => id));
+  const rest = allocation.componentStock.filter(entry => entry.productId !== productId || !ids.has(entry.blendId));
+  for (const blend of affected) {
+    const selected = blend.rows.flatMap(row => (blend.id === blendId && row.key === batch ? lots
+      : row.components.find(component => component.id === productId).assigned).map(lot => ({batch: row.key, ...lot})));
+    const previous = allocation.componentStock.find(entry => entry.blendId === blend.id && entry.productId === productId);
+    const held = blend.id !== blendId && (!previous || previous.basis !== undefined);
+    rest.push({blendId: blend.id, productId, lots: combineBlendStock(selected), ...(held && {basis: allocation.blendBasis(productId)})});
+  }
+  return rest;
+}
+
 export function validatePortioningBlends(data = {}, {products}) {
   const error = 'El desglose de blends del respaldo no es válido.';
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error(error);
   return Object.fromEntries(products.flatMap(({id, components}) => {
     if (!components || !Object.hasOwn(data, id)) return [];
-    const {current = {}, lots} = data[id] ?? {};
+    const {current = {}, stock = {}, lots} = data[id] ?? {};
     if (!Array.isArray(lots) || !current || typeof current !== 'object' || Array.isArray(current)) throw new Error(error);
     const {date, number} = current;
     if ((date !== undefined && (!date || !validLotDate(date))) ||
@@ -744,14 +938,18 @@ export function validatePortioningBlends(data = {}, {products}) {
     const validCurrent = {};
     if (date !== undefined) validCurrent.date = date;
     if (number !== undefined) validCurrent.number = number.trim();
+    const {date: stockDate = '', number: stockNumber = ''} = stock ?? {};
+    if (!validLotDate(stockDate) || !singleLine(stockNumber) || stockNumber.length > 100) throw new Error(error);
+    const validStock = {date: stockDate, number: stockNumber.trim()};
     const validLots = lots.map(lot => {
       const {date, number, weight} = lot ?? {};
       if (!date || !validLotDate(date) || !validName(number) || !singleLine(number) ||
         !nonnegative(weight) || weight === 0) throw new Error(error);
       return {date, number: number.trim(), weight};
     });
-    if (!validLots.length && date === undefined && number === undefined) return [];
-    return [[id, {current: validCurrent, lots: validLots}]];
+    const hasStockLabel = validStock.date || validStock.number;
+    if (!validLots.length && date === undefined && number === undefined && !hasStockLabel) return [];
+    return [[id, {current: validCurrent, lots: validLots, ...(hasStockLabel && {stock: validStock})}]];
   }));
 }
 
@@ -1037,8 +1235,9 @@ export function restorePlanning(data) {
   const portioningPrint = validatePortioningPrint(data.portioningPrint);
   const portioningBlends = validatePortioningBlends(data.portioningBlends, planning);
   const portioningStock = validatePortioningStock(data.portioningStock, orders, planning);
+  const blendComponentStock = validateBlendComponentStock(data.blendComponentStock, planning);
   return {planning, orders, orderPrint, totalsStale, roastPlan, roastPlanStale, roastLabels, roastProduction,
-    portioningPrint, portioningBlends, portioningStock};
+    portioningPrint, portioningBlends, portioningStock, blendComponentStock};
 }
 
 export function resetLots(lots, date) {

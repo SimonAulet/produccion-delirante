@@ -5,6 +5,7 @@ import {portioningOrders, portioningBlendTotals, portioningBlendRemainder, porti
 import {addRoastBatches, setRoastChoice, wholesaleLineQuantity} from './src/model.mjs';
 import {allocatePortioningStock, portioningStockFromLot, stockPortionWeight, updatePortioningStock} from './src/model.mjs';
 import {editCurrentStockEntry, renamePortioningStockLot, undatedCurrentStock} from './src/model.mjs';
+import {allocateFraccionado, retainPortioningOrderStock, updateBlendComponentStock} from './src/model.mjs';
 const originalSeed = JSON.parse(fs.readFileSync(new URL('./src/seed.json', import.meta.url)));
 const seed = validate(originalSeed);
 const c = calculate(seed);
@@ -307,6 +308,58 @@ assert.equal(boliviaStockFor(fractions).stock, 0.37);
 assert.deepEqual(boliviaStockFor(rebuildOrderGrid(fractions, validateOrders([nine], fractions))).stockLots,
   boliviaStockFor(fractions).stockLots);
 assert.equal(boliviaStockFor(startProduction(fractions, '2026-12-21')).stock, 0);
+const componentLots = [
+  {productId: 4, quantity: 2, date: '2026-12-16', number: '1480'},
+  {productId: 3, quantity: 10, date: '2026-12-16', number: '1480'},
+  {productId: 2, quantity: 20, date: '2026-12-16', number: '1480'},
+];
+const blendOrders100 = [{name: 'Blend de 100 kg', lines: [{productId: 1, quantity: 100}]},
+  {name: 'Caturra directo', lines: [{productId: 3, quantity: 6}]}];
+const blendPlanning = replaceCurrentStock(seed, componentLots);
+const splitBlend = (planning = blendPlanning, settings = stockMode, edits = [], inputOrders = blendOrders100) =>
+  allocateFraccionado(planning, validateOrders(inputOrders, planning), settings, {}, edits, portioningDay);
+const composition = splitBlend();
+const [dailyBlend, olderBlend] = composition.blends[0].rows;
+assert.equal(dailyBlend.weight, 80);
+assert.equal(olderBlend.weight, 20);
+assert.equal(olderBlend.date, '');
+assert.equal(olderBlend.number, '');
+assert.deepEqual(olderBlend.components.map(({assigned}) => assigned[0].quantity), [10, 8, 2]);
+assert.deepEqual(dailyBlend.components.map(({assigned}) => assigned[0]?.quantity ?? 0), [10, 2, 0]);
+assert.deepEqual(dailyBlend.components.map(({today}) => today), [30, 30, 8]);
+assert.equal(dailyBlend.warning, 0);
+assert.deepEqual(composition.tickets[1].lines[0].lots, []);
+const labeledStockBlend = {1: {lots: [], stock: {date: '', number: '01483'}}};
+const labeledBackup = restorePlanning({...blendPlanning, orders: blendOrders100, portioningBlends: labeledStockBlend});
+const labeledRows = allocateFraccionado(labeledBackup.planning, labeledBackup.orders, labeledBackup.portioningStock,
+  labeledBackup.portioningBlends, labeledBackup.blendComponentStock, portioningDay).blends[0].rows;
+assert.equal(labeledRows[1].number, '01483');
+assert.equal(labeledRows[1].date, '');
+assert.equal(labeledRows[1].weight, olderBlend.weight);
+const extraBrasil = addCurrentStock(blendPlanning, [{...componentLots[2], quantity: 1}]);
+close(splitBlend(extraBrasil).blends[0].rows[0].warning, .1625);
+const heldOrders = retainPortioningOrderStock(stockMode, composition, 3);
+const releasedComponent = updateBlendComponentStock(composition, 1, 'day', 3, []);
+const releasedBlend = splitBlend(blendPlanning, heldOrders, releasedComponent);
+assert.equal(releasedBlend.stock.get(3)[0].available, 2);
+assert.deepEqual(releasedBlend.tickets[1].lines[0].lots, []);
+assert.deepEqual(releasedBlend.blends[0].rows[0].components.find(({id}) => id === 3).assigned, []);
+const restoredComponent = updateBlendComponentStock(releasedBlend, 1, 'day', 3, [{date: '2026-12-16', number: '1480', quantity: 2}]);
+assert.equal(splitBlend(blendPlanning, heldOrders, restoredComponent).stock.get(3)[0].available, 0);
+const componentSnapshot = JSON.parse(JSON.stringify({...blendPlanning, orders: blendOrders100, blendComponentStock: restoredComponent}));
+assert.deepEqual(restorePlanning(componentSnapshot).blendComponentStock, restoredComponent);
+
+const twoBlends = structuredClone(blendPlanning);
+twoBlends.products.push({...twoBlends.products[0], id: 12, name: 'Blend Navidad'});
+const differentOrder = [
+  {name: 'Navidad primero en pedidos', lines: [{productId: 12, quantity: 100}]},
+  ...blendOrders100,
+];
+const priorityBlend = splitBlend(validate(twoBlends), stockMode, [], differentOrder);
+assert.deepEqual(priorityBlend.blends.map(({id, rows}) => [id, rows.find(({key}) => key === 'stock').weight]), [[1, 20], [12, 0]]);
+const preparedBlend = addCurrentStock(blendPlanning, [{productId: 1, quantity: 5, date: '2026-12-15', number: '1477'}]);
+assert.equal(splitBlend(preparedBlend).blends[0].total, 95);
+assert.deepEqual(assignedStockKg(splitBlend(preparedBlend).tickets[0].lines[0]), [5]);
 const [labelGroup] = portioningLabels([{name: 'Lalero', lines: [
   {id: 1, name: 'Blend Delirante', quantity: 11},
   {id: 2, name: 'Brasil', quantity: 13},

@@ -1,8 +1,9 @@
-import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, setRoastChoice, addRoastBatches, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, validateOrderPrint, orderLineWeight, rebuildOrderGrid, suggestOrderPrint, replaceCurrentStock, editCurrentStockEntry, undatedCurrentStock, renamePortioningStockLot, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, availableId, syncBulkProducts, portioningOrders, portioningBlendTotals, portioningBlendRemainder, validatePortioningBlends, portioningLabels, validatePortioningPrint, availableOrderProducts, wholesaleProductMatches, wholesaleLineQuantity, allocatePortioningStock, validatePortioningStock, portioningStockFromLot, stockPortionWeight, updatePortioningStock} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, setRoastChoice, addRoastBatches, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, validateOrderPrint, orderLineWeight, rebuildOrderGrid, suggestOrderPrint, replaceCurrentStock, editCurrentStockEntry, undatedCurrentStock, renamePortioningStockLot, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, availableId, syncBulkProducts, portioningOrders, portioningBlendRemainder, validatePortioningBlends, portioningLabels, validatePortioningPrint, availableOrderProducts, wholesaleProductMatches, wholesaleLineQuantity, allocateFraccionado, validatePortioningStock, portioningStockFromLot, stockPortionWeight, updatePortioningStock, validateBlendComponentStock, updateBlendComponentStock, retainPortioningOrderStock, renameBlendComponentStockLot} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
 const orderKg = new Intl.NumberFormat('es-AR', {maximumSignificantDigits: 12});
+const blendWarningPercent = new Intl.NumberFormat('es-AR', {minimumFractionDigits: 1, maximumFractionDigits: 1});
 const signedKg = new Intl.NumberFormat('es-AR', {maximumFractionDigits: 2, signDisplay: 'exceptZero'});
 const preciseKg = new Intl.NumberFormat('es-AR', {useGrouping: false, maximumSignificantDigits: 21});
 const preciseDecimal = new Intl.NumberFormat('en-US', {useGrouping: false, maximumSignificantDigits: 21});
@@ -14,7 +15,7 @@ const decimalText = value => value.trim().replace(',', '.').replace(/\.$/, '');
 const esc = x => String(x).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const configTabs = ['config-coffees', 'config-products', 'config-lots'];
 let state, roastPlan, roastLabels, roastProduction, liveRoast, orders, orderPrint, totalsStale, roastPlanStale, draft, tab = 'pedidos', dirty = false;
-let portioningPrint, portioningBlends, portioningStock;
+let portioningPrint, portioningBlends, portioningStock, blendComponentStock;
 let totalsOpen = false;
 let roastCalculationOpen = false;
 let session, saveQueue = Promise.resolve(), pendingSaves = 0, saveError = null, changingSession = false;
@@ -31,7 +32,7 @@ function notice(msg = '') {
 }
 
 function planningBackup() {
-  return {...state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction, portioningPrint, portioningBlends, portioningStock};
+  return {...state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction, portioningPrint, portioningBlends, portioningStock, blendComponentStock};
 }
 
 async function d1Request(path, method = 'GET', payload) {
@@ -73,7 +74,7 @@ function save(message = 'Cambios guardados') {
 }
 
 function applySession({snapshot, ...metadata}) {
-  ({planning: state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction, portioningPrint, portioningBlends, portioningStock} = restorePlanning(snapshot));
+  ({planning: state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction, portioningPrint, portioningBlends, portioningStock, blendComponentStock} = restorePlanning(snapshot));
   session = metadata;
   dirty = false;
   draft = structuredClone(state);
@@ -113,11 +114,12 @@ function checkProductionDay() {
   if (session && session.date < productionDate()) void changeSession();
 }
 
-function commitGrid(next, message, stockAssignments = portioningStock) {
+function commitGrid(next, message, stockAssignments = portioningStock, blendAssignments = blendComponentStock) {
   const planning = validate(next);
   liveRoast = calculateRoast(planning);
   state = planning;
   portioningStock = stockAssignments;
+  blendComponentStock = blendAssignments;
   save(message);
 }
 
@@ -544,49 +546,93 @@ function ordersView() {
   <div id="order-totals"${totalsOpen ? '' : ' hidden'}>${orderGrid()}</div>`;
 }
 
-function portioningBlendLotsView({id, lot, total}) {
-  const {current, lots = []} = portioningBlends[id] ?? {};
-  const remainder = portioningBlendRemainder(total, lots);
-  const dayLot = {
-    date: current?.date ?? (lot.date || session.date),
-    number: current?.number ?? lot.number,
-    weight: Math.max(0, remainder),
-  };
-  const extras = lots.map((entry, index) => ({...entry, index})).sort((a, b) => a.date.localeCompare(b.date));
-  return `<ul class="portioning-blend-lots" role="list">
-    ${[dayLot, ...extras].map(({date, number, weight, index}) => `<li class="portioning-blend-line">
-      <strong>${orderKg.format(weight)} kg</strong>
-      <time datetime="${date}">${date.split('-').reverse().join('/')}</time>
-      <span>Lote ${esc(number || 'sin cargar')}${index === undefined ? ' · Jornada' : ''}</span>
-      ${index === undefined ? '' : `<button class="portioning-blend-icon remove-blend-lot" type="button" data-remove-portioning-blend-lot="${index}"
-        aria-label="${esc(`Eliminar lote ${number}`)}" title="Eliminar lote">×</button>`}
-    </li>`).join('')}
-  </ul>
-    ${remainder < 0 ? `<p class="portioning-blend-error">Los lotes cargados superan el total por ${orderKg.format(-remainder)} kg.</p>` : ''}
-  `;
+function fraccionadoStock() {
+  return allocateFraccionado(state, orders, portioningStock, portioningBlends, blendComponentStock, session.date);
 }
 
-function portioningBlendRow(blend) {
-  const {id, name, total} = blend;
-  if (!total && !portioningBlends[id]?.lots.length) return '';
-  return `<li data-portioning-blend="${id}">
-    <div class="order-row"><span>${esc(name)}</span><strong>${orderKg.format(total)} kg</strong></div>
+function blendComponentRows(component, inventory, stockOnly) {
+  const {id, name, total, today, number, room, assigned} = component;
+  const label = esc(name);
+  const edit = `<button class="portioning-blend-icon" type="button" data-edit-blend-component aria-haspopup="dialog"
+    aria-label="Editar asignaciones de ${label}" title="Editar asignaciones"${assigned.length || (room && inventory.some(lot => lot.available > 0)) ? '' : ' disabled'}>✎</button>`;
+  return `<section class="portioning-order-product" data-blend-component="${id}">
+    <h4 class="portioning-blend-component-heading">${label} <span class="actions">${fmt(total)} kg${stockOnly ? edit : ''}</span></h4>
+    <ul class="portioning-order-lots" role="list">
+      ${stockOnly ? '' : `<li class="portioning-stock-today">
+        <strong>${fmt(today)} kg</strong>
+        <span class="portioning-stock-meta"><time datetime="${session.date}">${wholesaleDate(session.date)}</time>
+          <span>Lote ${esc(number || 'sin cargar')} · Jornada</span></span>
+        <span class="portioning-stock-lot-actions">${edit}</span>
+      </li>`}
+      ${inventory.map(({date, number, available}, index) => {
+        const quantity = assigned.find(lot => lot.date === date && lot.number === number)?.quantity ?? 0;
+        return `<li class="portioning-stock-lot${quantity ? '' : ' portioning-stock-lot-unused'}" data-blend-stock-lot="${index}">
+          <span class="portioning-stock-weight"><strong>${fmt(quantity)} kg</strong>
+            <span class="portioning-stock-available">/ ${fmt(available)} kg<span class="sr-only"> disponibles</span></span></span>
+          <span class="portioning-stock-meta"><time datetime="${date}">${wholesaleDate(date)}</time><span>Lote ${esc(number)}</span></span>
+          <span class="portioning-stock-lot-actions">
+            <button class="portioning-blend-icon remove-blend-lot" type="button" data-remove-blend-component
+              aria-label="Quitar lote ${esc(number)} de ${label}" title="Quitar asignación"${quantity ? '' : ' disabled'}>×</button>
+            <button class="portioning-blend-icon apply-portioning-stock" type="button" data-add-blend-component
+              aria-label="Asignar lote ${esc(number)} a ${label}" title="Asignar stock disponible"${available && room ? '' : ' disabled'}>+</button>
+          </span>
+        </li>`;
+      }).join('')}
+    </ul>
+  </section>`;
+}
+
+function portioningBlendLotsView(blend, stock, open) {
+  return `<ul class="portioning-blend-lots" role="list">
+    ${blend.rows.map(({key, date, number, weight, index, warning, components}) => `<li>
+      <details data-blend-batch="${key}"${open.has(`${blend.id}/${key}`) ? ' open' : ''}>
+        <summary class="portioning-blend-line portioning-blend-summary">
+          <strong>${fmt(weight)} kg</strong>
+          ${key === 'day'
+            ? `<time datetime="${date}">${wholesaleDate(date)}</time>
+              <span>Lote ${esc(number || 'sin cargar')} · Jornada
+                ${warning ? `<small class="portioning-blend-warning">${blendWarningPercent.format(warning * 100)} % de otras fechas</small>` : ''}</span>`
+            : `<button type="button" class="portioning-blend-label" data-edit-blend-label="date" aria-label="Editar fecha del lote">
+                ${date ? wholesaleDate(date) : 'Fecha sin definir'}</button>
+              <button type="button" class="portioning-blend-label" data-edit-blend-label="number" aria-label="Editar número de lote">
+                ${number ? `Lote ${esc(number)}` : 'Lote sin definir'}</button>`}
+          ${index === undefined ? '' : `<button class="portioning-blend-icon remove-blend-lot" type="button" data-remove-portioning-blend-lot="${index}"
+            aria-label="Eliminar lote ${esc(number)}" title="Eliminar lote">×</button>`}
+        </summary>
+        <div data-blend-label-editor></div>
+        <div class="portioning-blend-components">
+          ${components.map(component => blendComponentRows(component, stock.get(component.id) ?? [], key === 'stock')).join('')}
+        </div>
+      </details>
+    </li>`).join('')}
+  </ul>
+  ${blend.remainder < 0 ? `<p class="portioning-blend-error">Los lotes cargados superan el total por ${fmt(-blend.remainder)} kg.</p>` : ''}`;
+}
+
+function portioningBlendRows({blends, stock}, open) {
+  return blends.length ? `<ul class="order-list" role="list">${blends.map(blend => `<li data-portioning-blend="${blend.id}">
+    <h3 class="order-row portioning-blend-heading"><span>${esc(blend.name)}</span><strong data-portioning-blend-total>${fmt(blend.total)} kg</strong></h3>
     <div class="portioning-blend-details">
-      <div data-portioning-blend-lots>${portioningBlendLotsView(blend)}</div>
+      <div data-portioning-blend-lots>${portioningBlendLotsView(blend, stock, open)}</div>
       <div data-portioning-blend-editor></div>
       <button class="portioning-blend-add" type="button" data-add-portioning-blend-lot>+ Agregar lote</button>
     </div>
-  </li>`;
+  </li>`).join('')}</ul>` : '<p class="order-list-empty">Los pedidos no requieren preparar blends.</p>';
+}
+
+function openPortioningBlendBatches() {
+  return new Set(Array.from(document.querySelectorAll('[data-blend-batch][open]'), details =>
+    `${details.closest('[data-portioning-blend]').dataset.portioningBlend}/${details.dataset.blendBatch}`
+  ));
 }
 
 function portioningView() {
-  const blends = portioningBlendTotals(state, orders).map(portioningBlendRow).join('');
-
+  const allocation = fraccionadoStock();
   return `<section class="panel order-overview" aria-labelledby="portioning-blends-heading">
     <div class="panel-head"><h2 id="portioning-blends-heading">Blends a preparar</h2></div>
-    ${blends ? `<ul class="order-list" role="list">${blends}</ul>` : '<p class="order-list-empty">Los pedidos no requieren blends.</p>'}
+    <div id="portioning-blends-list">${portioningBlendRows(allocation, openPortioningBlendBatches())}</div>
   </section>
-  <section id="portioning-orders" class="panel order-overview" aria-labelledby="portioning-orders-heading">${portioningOrdersView()}</section>`;
+  <section id="portioning-orders" class="panel order-overview" aria-labelledby="portioning-orders-heading">${portioningOrdersView(allocation)}</section>`;
 }
 
 function portioningOrderStockRow(line, lot, index) {
@@ -596,8 +642,8 @@ function portioningOrderStockRow(line, lot, index) {
   const canAdd = portioningStockFromLot(line, lot);
   const label = esc(`lote ${number} del ${wholesaleDate(date)}`);
   return `<li class="portioning-stock-lot${quantity ? '' : ' portioning-stock-lot-unused'}" data-portioning-stock-lot="${index}">
-    <span class="portioning-stock-weight"><strong>${orderKg.format(quantity)} kg</strong>
-      <span class="portioning-stock-available">/ ${orderKg.format(available)} kg<span class="sr-only"> disponibles</span></span></span>
+    <span class="portioning-stock-weight"><strong>${fmt(quantity)} kg</strong>
+      <span class="portioning-stock-available">/ ${fmt(available)} kg<span class="sr-only"> disponibles</span></span></span>
     <span class="portioning-stock-meta"><time datetime="${date}">${wholesaleDate(date)}</time><span>Lote ${esc(number)}</span></span>
     <span class="portioning-stock-lot-actions">
       <button type="button" class="portioning-blend-icon remove-blend-lot" data-remove-order-stock
@@ -608,9 +654,8 @@ function portioningOrderStockRow(line, lot, index) {
   </li>`;
 }
 
-function portioningOrdersView() {
+function portioningOrdersView({tickets, stock}) {
   const expanded = new Set(Array.from(document.querySelectorAll('[data-portioning-order][open]'), el => el.dataset.portioningOrder));
-  const {tickets, stock} = allocatePortioningStock(state, orders, portioningStock, session.date);
   const assigned = tickets.some(({lines}) => lines.some(({lots}) => lots.length));
   const hasDatedStock = [...stock.values()].some(lots => lots.length);
   const requested = new Set(tickets.flatMap(({lines}) => lines.map(({id}) => id)));
@@ -618,7 +663,7 @@ function portioningOrdersView() {
     requested.has(id) && exceedsStock(stock, stockLots.reduce((sum, lot) => sum + lot.quantity, 0))
   );
   const rows = tickets.map(({name, lines}, index) => `<li><details data-portioning-order="${index}"${expanded.has(String(index)) ? ' open' : ''}>
-    <summary class="order-row"><span>${esc(name)}</span><strong>${orderKg.format(orderWeight(orders[index]))} kg</strong></summary>
+    <summary class="order-row"><span>${esc(name)}</span><strong>${fmt(orderWeight(orders[index]))} kg</strong></summary>
     <div class="portioning-order-detail">
       ${lines.length ? lines.map(line => {
         const {id, name, total, left, number, lots} = line;
@@ -626,10 +671,10 @@ function portioningOrdersView() {
         const editable = lots.length || inventory.some(({available}) => available > 0);
         const today = stockPortionWeight(Array.from(left, ([unit, quantity]) => ({unit, quantity})));
         return `<div class="portioning-order-product" data-portioning-product="${id}">
-          <h3>${esc(name)} <span>${orderKg.format(total)} kg</span></h3>
+          <h3>${esc(name)} <span>${fmt(total)} kg</span></h3>
           <ul class="portioning-order-lots" role="list">
             <li class="portioning-stock-today">
-              <strong>${orderKg.format(today)} kg</strong>
+              <strong>${fmt(today)} kg</strong>
               <span class="portioning-stock-meta"><time datetime="${session.date}">${wholesaleDate(session.date)}</time>
                 <span>Lote ${esc(number || 'sin cargar')} · Jornada</span></span>
               <span class="portioning-stock-lot-actions">
@@ -656,7 +701,26 @@ function portioningOrdersView() {
 }
 
 function refreshPortioningOrders(selector, orderIndex) {
-  $('#portioning-orders').innerHTML = portioningOrdersView();
+  const allocation = fraccionadoStock();
+  const open = openPortioningBlendBatches();
+  const container = $('#portioning-blends-list');
+  const labelEditors = [...container.querySelectorAll('[data-blend-label-editor]')].filter(editor => editor.firstElementChild)
+    .map(editor => ({
+      editor, blendId: editor.closest('[data-portioning-blend]').dataset.portioningBlend,
+      batch: editor.closest('[data-blend-batch]').dataset.blendBatch,
+    }));
+  const rows = [...container.querySelectorAll('[data-portioning-blend]')];
+  if (rows.length === allocation.blends.length && rows.every((row, i) => Number(row.dataset.portioningBlend) === allocation.blends[i].id)) {
+    rows.forEach((row, i) => {
+      const blend = allocation.blends[i];
+      row.querySelector('[data-portioning-blend-total]').textContent = `${fmt(blend.total)} kg`;
+      row.querySelector('[data-portioning-blend-lots]').innerHTML = portioningBlendLotsView(blend, allocation.stock, open);
+    });
+  } else container.innerHTML = portioningBlendRows(allocation, open);
+  for (const {editor, blendId, batch} of labelEditors) {
+    $(`[data-portioning-blend="${blendId}"] [data-blend-batch="${batch}"] [data-blend-label-editor]`)?.replaceWith(editor);
+  }
+  $('#portioning-orders').innerHTML = portioningOrdersView(allocation);
   ($(selector) ?? (orderIndex === undefined ? null : $(`[data-portioning-order="${orderIndex}"] summary`)))?.focus({preventScroll: true});
 }
 
@@ -675,7 +739,7 @@ function editOrderStockRow(button) {
   const target = orderStockTarget(button);
   const {orderIndex, id} = target;
   const lotIndex = Number(button.closest('[data-portioning-stock-lot]').dataset.portioningStockLot);
-  const allocation = allocatePortioningStock(state, orders, portioningStock, session.date);
+  const allocation = fraccionadoStock();
   const {name, lines} = allocation.tickets[orderIndex];
   const line = lines.find(line => line.id === id);
   const lot = allocation.stock.get(id)[lotIndex];
@@ -705,20 +769,20 @@ const portioningStockDialog = $('#portioning-stock-dialog');
 const portioningStockForm = $('#portioning-stock-form');
 
 function openPortioningStock({orderIndex, id}) {
-  const {tickets, stock} = allocatePortioningStock(state, orders, portioningStock, session.date);
+  const {tickets, stock} = fraccionadoStock();
   const {name, lines} = tickets[orderIndex];
   const {name: coffee, demand, lots} = lines.find(line => line.id === id);
-  Object.assign(portioningStockForm.dataset, {orderIndex, productId: id});
+  Object.assign(portioningStockForm.dataset, {mode: 'order', orderIndex, productId: id});
   $('#portioning-stock-title').textContent = `Asignar ${coffee}`;
   $('#portioning-stock-order').textContent = name;
   $('#portioning-stock-fields').innerHTML = stock.get(id).map(({date, number, available}, index) => {
     const assigned = lots.find(lot => lot.date === date && lot.number === number)?.portions ?? [];
     const assignedKg = stockPortionWeight(assigned);
     return `<fieldset class="manual-stock-lot" data-manual-stock-lot="${index}">
-      <legend>${wholesaleDate(date)} · Lote ${esc(number)} · ${orderKg.format(available)} kg libres</legend>
+      <legend>${wholesaleDate(date)} · Lote ${esc(number)} · ${fmt(available)} kg libres</legend>
       <div class="manual-stock-portions">${demand.map(({unit, quantity}) => {
         const value = assigned.find(part => part.unit === unit)?.quantity ?? 0;
-        const label = unit ? `Bolsas de ${orderKg.format(unit)} kg (hasta ${orderKg.format(quantity)})` : `Granel en kg (hasta ${orderKg.format(quantity)})`;
+        const label = unit ? `Bolsas de ${fmt(unit)} kg (hasta ${fmt(quantity)})` : `Granel en kg (hasta ${fmt(quantity)})`;
         return `<label>${label}<input data-stock-unit="${unit}" inputmode="${unit ? 'numeric' : 'decimal'}"
           value="${value ? preciseDecimal.format(value) : ''}" autocomplete="off"${available || assignedKg ? '' : ' disabled'}></label>`;
       }).join('')}</div>
@@ -737,12 +801,16 @@ $('#cancel-portioning-stock').onclick = () => portioningStockDialog.close();
 portioningStockForm.onsubmit = e => {
   e.preventDefault();
   if (changingSession) return;
-  const orderIndex = Number(portioningStockForm.dataset.orderIndex);
-  const id = Number(portioningStockForm.dataset.productId);
-  const allocation = allocatePortioningStock(state, orders, portioningStock, session.date);
-  const {name, lines} = allocation.tickets[orderIndex];
-  const line = lines.find(line => line.id === id);
   try {
+    if (portioningStockForm.dataset.mode === 'blend') {
+      submitBlendComponent();
+      return;
+    }
+    const orderIndex = Number(portioningStockForm.dataset.orderIndex);
+    const id = Number(portioningStockForm.dataset.productId);
+    const allocation = fraccionadoStock();
+    const {name, lines} = allocation.tickets[orderIndex];
+    const line = lines.find(line => line.id === id);
     const inputs = [...portioningStockForm.querySelectorAll('input')];
     if (inputs.some(field => field.value !== field.defaultValue)) {
       const quantities = new Map();
@@ -777,6 +845,90 @@ portioningStockForm.onsubmit = e => {
   }
 };
 
+function blendComponentTarget(button) {
+  return {
+    blendId: Number(button.closest('[data-portioning-blend]').dataset.portioningBlend),
+    batch: button.closest('[data-blend-batch]').dataset.blendBatch,
+    productId: Number(button.closest('[data-blend-component]').dataset.blendComponent),
+  };
+}
+
+function blendComponentSelection(allocation, target) {
+  const blend = allocation.blends.find(({id}) => id === target.blendId);
+  const row = blend.rows.find(({key}) => key === target.batch);
+  const component = row.components.find(({id}) => id === target.productId);
+  return {blend, row, component, stock: allocation.stock.get(target.productId)};
+}
+
+function saveBlendComponent(allocation, {blendId, batch, productId}, lots) {
+  blendComponentStock = updateBlendComponentStock(allocation, blendId, batch, productId, lots);
+  portioningStock = retainPortioningOrderStock(portioningStock, allocation, productId);
+  save('Componentes del blend guardados');
+}
+
+function focusBlendComponent({blendId, batch, productId}) {
+  refreshPortioningOrders(`[data-portioning-blend="${blendId}"] [data-blend-batch="${batch}"] [data-blend-component="${productId}"] [data-edit-blend-component]:not([disabled])`);
+}
+
+function editBlendComponent(button) {
+  const target = blendComponentTarget(button);
+  const allocation = fraccionadoStock();
+  const {blend, row, component, stock} = blendComponentSelection(allocation, target);
+  if (button.hasAttribute('data-edit-blend-component')) {
+    Object.assign(portioningStockForm.dataset, {mode: 'blend', ...target});
+    $('#portioning-stock-title').textContent = `Asignar ${component.name}`;
+    const batchName = row.key === 'day' ? 'Jornada' : row.number ? `Lote ${row.number}` : 'Lote sin definir';
+    $('#portioning-stock-order').textContent = `${blend.name} · ${batchName}`;
+    $('#portioning-stock-fields').innerHTML = stock.map(({date, number, available}, index) => {
+      const assigned = component.assigned.find(lot => lot.date === date && lot.number === number)?.quantity ?? 0;
+      return `<fieldset class="manual-stock-lot" data-manual-stock-lot="${index}">
+        <legend>${wholesaleDate(date)} · Lote ${esc(number)} · ${fmt(available)} kg libres</legend>
+        <div class="manual-stock-portions"><label>Peso en kg<input inputmode="decimal" autocomplete="off"
+          value="${assigned ? preciseDecimal.format(assigned) : ''}"${available || assigned ? '' : ' disabled'}></label></div>
+      </fieldset>`;
+    }).join('');
+    $('#portioning-stock-error').hidden = true;
+    portioningStockDialog.showModal();
+    $('#portioning-stock-fields input:not([disabled])')?.focus();
+    return;
+  }
+  const {date, number, available} = stock[Number(button.closest('[data-blend-stock-lot]').dataset.blendStockLot)];
+  const sameLot = lot => lot.date === date && lot.number === number;
+  const lots = component.assigned.filter(lot => !sameLot(lot));
+  if (button.hasAttribute('data-add-blend-component')) {
+    const add = Math.min(component.room, available);
+    if (!add) return;
+    lots.push({date, number, quantity: (component.assigned.find(sameLot)?.quantity ?? 0) + add});
+  }
+  saveBlendComponent(allocation, target, lots);
+  focusBlendComponent(target);
+}
+
+function submitBlendComponent() {
+  const {blendId, batch, productId} = portioningStockForm.dataset;
+  const target = {blendId: Number(blendId), batch, productId: Number(productId)};
+  const fields = [...portioningStockForm.querySelectorAll('[data-manual-stock-lot]')];
+  if (fields.some(field => field.querySelector('input').value !== field.querySelector('input').defaultValue)) {
+    const allocation = fraccionadoStock();
+    const {component, stock} = blendComponentSelection(allocation, target);
+    const lots = fields.flatMap(field => {
+      const {date, number, available} = stock[Number(field.dataset.manualStockLot)];
+      const current = component.assigned.find(lot => lot.date === date && lot.number === number)?.quantity ?? 0;
+      const quantity = numeric(field.querySelector('input').value);
+      if (exceedsStock(quantity, available + current)) throw new Error(`La asignación supera el saldo del lote ${number}.`);
+      return quantity ? [{date, number, quantity}] : [];
+    });
+    const total = lots.reduce((sum, lot) => sum + lot.quantity, 0);
+    const previous = component.assigned.reduce((sum, lot) => sum + lot.quantity, 0);
+    if (exceedsStock(total, previous + component.room)) {
+      throw new Error(`La asignación supera los kilos que faltan cubrir de ${component.name}.`);
+    }
+    saveBlendComponent(allocation, target, lots);
+  }
+  portioningStockDialog.close();
+  focusBlendComponent(target);
+}
+
 function showPortioningBlendEditor(row, name) {
   const editor = row.querySelector('[data-portioning-blend-editor]');
   if (!editor.firstElementChild) {
@@ -802,36 +954,96 @@ function closePortioningBlendEditor(row) {
   row.querySelector('[data-add-portioning-blend-lot]').hidden = false;
 }
 
-function savePortioningBlend(row, blend, detail, message) {
+function savePortioningBlend(blend, detail, message) {
   portioningBlends = validatePortioningBlends({...portioningBlends, [blend.id]: detail}, state);
   save(message);
   notice();
-  if (!blend.total && !detail.lots.length) {
-    const list = row.parentElement;
-    row.remove();
-    if (!list.children.length) render();
-    $('[data-tab="fraccionado"]').focus({preventScroll: true});
-    return;
+  refreshPortioningOrders(`[data-portioning-blend="${blend.id}"] [data-add-portioning-blend-lot]:not([hidden]), [data-tab="fraccionado"]`);
+}
+
+function showBlendLabelEditor(button, blend) {
+  const details = button.closest('[data-blend-batch]');
+  const {date, number, key} = blend.rows.find(row => row.key === details.dataset.blendBatch);
+  const editor = details.querySelector('[data-blend-label-editor]');
+  if (!editor.firstElementChild) {
+    const required = key === 'stock' ? '' : ' required';
+    editor.dataset.wasOpen = String(details.open);
+    editor.innerHTML = `<form class="portioning-blend-form" data-blend-label-form aria-label="Fecha y lote de ${esc(blend.name)}">
+      <div class="portioning-blend-line portioning-blend-label-fields">
+        <label>Fecha<input name="date" type="date" value="${date}" min="0001-01-01" max="9999-12-31"${required}></label>
+        <label>Lote<input name="number" value="${esc(number)}" maxlength="100" autocomplete="off"${required}></label>
+        <div class="portioning-blend-controls">
+          <button class="portioning-blend-icon" type="button" data-cancel-blend-label aria-label="Cancelar" title="Cancelar">×</button>
+          <button class="portioning-blend-icon primary" type="submit" aria-label="Guardar fecha y lote" title="Guardar fecha y lote">✓</button>
+        </div>
+      </div>
+      <p class="portioning-blend-error" role="alert" hidden></p>
+    </form>`;
   }
-  row.querySelector('[data-portioning-blend-lots]').innerHTML = portioningBlendLotsView(blend);
+  details.open = true;
+  editor.querySelector(`[name="${button.dataset.editBlendLabel}"]`).focus();
+}
+
+function closeBlendLabelEditor(details) {
+  const editor = details.querySelector('[data-blend-label-editor]');
+  details.open = editor.dataset.wasOpen === 'true';
+  editor.replaceChildren();
+}
+
+function submitBlendLabel(form) {
+  if (changingSession) return;
+  const id = Number(form.closest('[data-portioning-blend]').dataset.portioningBlend);
+  const details = form.closest('[data-blend-batch]');
+  const key = details.dataset.blendBatch;
+  const {date, number} = form.elements;
+  const label = {date: date.value, number: number.value.trim()};
+  const detail = portioningBlends[id] ?? {lots: []};
+  const index = Number(key.split(':')[1]);
+  const next = key === 'stock' ? {...detail, stock: label}
+    : {...detail, lots: detail.lots.with(index, {...detail.lots[index], ...label})};
+  portioningBlends = validatePortioningBlends({...portioningBlends, [id]: next}, state);
+  closeBlendLabelEditor(details);
+  save('Fecha y lote del blend guardados');
+  refreshPortioningOrders(`[data-portioning-blend="${id}"] [data-blend-batch="${key}"] [data-edit-blend-label="number"]`);
 }
 
 function editPortioningBlend(row, button) {
   if (changingSession || button.type === 'submit') return;
+  if (button.matches('[data-edit-blend-component], [data-add-blend-component], [data-remove-blend-component]')) {
+    editBlendComponent(button);
+    return;
+  }
   if (button.hasAttribute('data-cancel-portioning-blend')) {
     closePortioningBlendEditor(row);
     row.querySelector('[data-add-portioning-blend-lot]').focus({preventScroll: true});
     return;
   }
+  if (button.hasAttribute('data-cancel-blend-label')) {
+    const details = button.closest('[data-blend-batch]');
+    closeBlendLabelEditor(details);
+    details.querySelector('[data-edit-blend-label="number"]').focus({preventScroll: true});
+    return;
+  }
   const id = Number(row.dataset.portioningBlend);
-  const blend = portioningBlendTotals(state, orders).find(blend => blend.id === id);
+  const blend = fraccionadoStock().blends.find(blend => blend.id === id);
+  if (button.hasAttribute('data-edit-blend-label')) {
+    showBlendLabelEditor(button, blend);
+    return;
+  }
   const index = button.dataset.removePortioningBlendLot;
   if (index === undefined) {
     showPortioningBlendEditor(row, blend.name);
     return;
   }
   const detail = portioningBlends[id];
-  savePortioningBlend(row, blend, {...detail, lots: detail.lots.toSpliced(Number(index), 1)}, 'Lote eliminado del desglose');
+  const removed = Number(index);
+  blendComponentStock = blendComponentStock.map(entry => entry.blendId !== id ? entry : {...entry, lots: entry.lots.flatMap(lot => {
+    if (!lot.batch.startsWith('manual:')) return [lot];
+    const current = Number(lot.batch.split(':')[1]);
+    if (current === removed) return [];
+    return current < removed ? [lot] : [{...lot, batch: `manual:${current - 1}`}];
+  })});
+  savePortioningBlend(blend, {...detail, lots: detail.lots.toSpliced(removed, 1)}, 'Lote eliminado del desglose');
   if (row.isConnected) {
     const next = row.querySelector('[data-remove-portioning-blend-lot]') ??
       row.querySelector('[data-portioning-blend-form] input, [data-add-portioning-blend-lot]:not([hidden])');
@@ -843,7 +1055,7 @@ function submitPortioningBlend(form) {
   if (changingSession) return;
   const row = form.closest('[data-portioning-blend]');
   const id = Number(row.dataset.portioningBlend);
-  const blend = portioningBlendTotals(state, orders).find(blend => blend.id === id);
+  const blend = fraccionadoStock().blends.find(blend => blend.id === id);
   const {date, number, weight} = form.elements;
   const detail = portioningBlends[id] ?? {lots: []};
   const kg = numeric(weight.value);
@@ -852,9 +1064,9 @@ function submitPortioningBlend(form) {
   if (!lotNumber) throw new Error('Ingresá el número de lote.');
   const lots = [...detail.lots, {date: date.value, number: lotNumber, weight: kg}];
   if (portioningBlendRemainder(blend.total, lots) < 0) {
-    throw new Error(`La suma de los lotes adicionales supera los ${orderKg.format(blend.total)} kg de ${blend.name}.`);
+    throw new Error(`La suma de los lotes adicionales supera los ${fmt(blend.total)} kg de ${blend.name}.`);
   }
-  savePortioningBlend(row, blend, {...detail, lots}, 'Desglose guardado');
+  savePortioningBlend(blend, {...detail, lots}, 'Desglose guardado');
   closePortioningBlendEditor(row);
   row.querySelector('[data-add-portioning-blend-lot]').focus({preventScroll: true});
 }
@@ -1178,7 +1390,8 @@ function saveStockEntry(row, {adjust = false, focus = false} = {}) {
     const savedQuantity = dated ? savedLot?.quantity ?? 0 : undatedCurrentStock(product);
     const renamed = kind === 'dated' && savedLot && (stockDate !== lot.date || stockNumber !== lot.number);
     const stockAssignments = renamed ? renamePortioningStockLot(portioningStock, productId, previous, lot) : portioningStock;
-    commitGrid(next, adjust ? 'Ajuste de stock guardado' : 'Stock inicial guardado', stockAssignments);
+    const blendAssignments = renamed ? renameBlendComponentStockLot(blendComponentStock, productId, previous, lot) : blendComponentStock;
+    commitGrid(next, adjust ? 'Ajuste de stock guardado' : 'Stock inicial guardado', stockAssignments, blendAssignments);
     group.querySelector('[data-stock-total]').textContent = `${orderKg.format(product.stock)} kg`;
     for (const input of row.querySelectorAll('[aria-invalid="true"]')) input.removeAttribute('aria-invalid');
     if (!hasInvalid()) notice();
@@ -2061,10 +2274,11 @@ document.addEventListener('focusout', e => {
 });
 
 $('#content').addEventListener('submit', e => {
-  if (e.target.matches('[data-portioning-blend-form]')) {
+  if (e.target.matches('[data-portioning-blend-form], [data-blend-label-form]')) {
     e.preventDefault();
     try {
-      submitPortioningBlend(e.target);
+      if (e.target.hasAttribute('data-blend-label-form')) submitBlendLabel(e.target);
+      else submitPortioningBlend(e.target);
     } catch (err) {
       const message = e.target.querySelector('[role="alert"]');
       message.textContent = err.message;
@@ -2259,6 +2473,7 @@ function saveConfig() {
   const coffeeIds = new Set(next.origins.map(({id}) => id));
   roastPlan = roastPlan.filter(({coffeeId}) => coffeeId === undefined || coffeeIds.has(coffeeId));
   portioningBlends = validatePortioningBlends(portioningBlends, next);
+  blendComponentStock = validateBlendComponentStock(blendComponentStock, next);
   state = next;
   draft = structuredClone(state);
   dirty = false;
@@ -2439,6 +2654,7 @@ $('#content').addEventListener('click', async e => {
       deleteOrders([], 'Pedidos borrados');
       $('#load-order').focus();
     } else if (blendRow) {
+      if (b.hasAttribute('data-edit-blend-label')) e.preventDefault();
       editPortioningBlend(blendRow, b);
     } else if (b.id === 'clear-portioning-stock' || b.id === 'assign-portioning-stock') {
       setAutomaticPortioningStock(b.id === 'assign-portioning-stock');
@@ -3002,7 +3218,7 @@ $('#file').onchange = async e => {
     if (file.size > 10e6) throw new Error('El respaldo supera el tamaño permitido.');
     const restored = restorePlanning(JSON.parse(await file.text()));
     if (!confirm('Importar reemplazará toda la planificación actual, incluidos los cambios sin guardar. ¿Continuar?')) return;
-    ({planning: state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction, portioningPrint, portioningBlends, portioningStock} = restored);
+    ({planning: state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction, portioningPrint, portioningBlends, portioningStock, blendComponentStock} = restored);
     save();
     dirty = false;
     draft = structuredClone(state);
