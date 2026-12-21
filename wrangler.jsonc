@@ -15,7 +15,7 @@
       "name": "produccion-delirante",
       "workers_dev": true,
       "preview_urls": false,
-      "vars": {"WHOLESALE_MODE": "web-demo"},
+      "vars": {"WHOLESALE_MODE": "live", "PORTAL_MAYORISTA_URL": "https://pedidos.cafedelirante.com.ar"},
       "d1_databases": [{
         "binding": "DB",
         "database_name": "produccion-delirante-prod",
