@@ -371,12 +371,12 @@ export function wholesaleLineQuantity(variant, product, quantity) {
   return Number.isSafeInteger(rounded) && rounded > 0 && Math.abs(rounded - units) < 1e-9 ? rounded : null;
 }
 
-function validateWholesaleReference({source, orderId, number, date, customer, status, type}) {
+function validateWholesaleReference({source, orderId, number, date, customer, status, type, notes}) {
   if (![source, orderId, number, customer, status, type].every(value => validName(value) && singleLine(value)) ||
-    !date || !validLotDate(date)) {
+    !date || !validLotDate(date) || (notes !== undefined && (typeof notes !== 'string' || notes.length > 1000))) {
     throw new Error('Revisá la referencia del pedido mayorista.');
   }
-  return {source, orderId, number, date, customer, status, type};
+  return {source, orderId, number, date, customer, status, type, ...(notes ? {notes} : {})};
 }
 
 export function validateOrders(orders, planning) {

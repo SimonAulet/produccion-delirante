@@ -237,9 +237,10 @@ function wholesaleDate(date) {
   return date.split('-').reverse().join('/');
 }
 
-function wholesaleMetadata({number, date, customer, status, type}, includeIdentity = true) {
+function wholesaleMetadata({number, date, customer, status, type, notes}, includeIdentity = true) {
   const fields = includeIdentity ? [['Pedido', number], ['Cliente', customer]] : [];
   fields.push(['Fecha', wholesaleDate(date)], ['Estado', status], ['Tipo de pedido', type]);
+  if (notes) fields.push(['Notas', notes]);
   return fields.map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('');
 }
 
@@ -273,7 +274,7 @@ function wholesaleLineText({variantId, quantity}, variants) {
 }
 
 function wholesaleOrderRow(order, catalog, variants, imported, previous) {
-  const {id, number, date, time, customer, status, type, lines} = order;
+  const {id, number, date, time, customer, status, type, notes, lines} = order;
   const needsMapping = !lines.length || lines.some(({variantId}) => !wholesaleLinkedProduct(variants.get(variantId), catalog));
   let invalidQuantity = false;
   const totalKg = lines.reduce((sum, {variantId, quantity}) => {
@@ -290,9 +291,9 @@ function wholesaleOrderRow(order, catalog, variants, imported, previous) {
   return `<tr data-wholesale-row="${esc(id)}">
     <td><input type="checkbox" data-wholesale-select="${esc(id)}" aria-label="Seleccionar ${esc(number)}"${wholesaleSelected.has(id) && selectable ? ' checked' : ''}${selectable ? '' : ' disabled'}></td>
     <td><button type="button" class="text-button" data-wholesale-detail="${esc(id)}" aria-haspopup="dialog">${esc(number)}</button></td>
-    <td class="wholesale-time">${esc(time ?? wholesaleDate(date))}</td>
+    <td class="wholesale-time">${esc(wholesaleDate(date))}${time ? `<span>${esc(time)}</span>` : ''}</td>
     <td class="wholesale-customer"><strong>${esc(customer)}</strong></td>
-    <td><ul class="wholesale-lines">${lines.map(line => `<li>${wholesaleLineText(line, variants)}</li>`).join('')}</ul></td>
+    <td><ul class="wholesale-lines">${lines.map(line => `<li>${wholesaleLineText(line, variants)}</li>`).join('')}</ul>${notes ? `<p class="wholesale-note"><strong>Nota:</strong> ${esc(notes)}</p>` : ''}</td>
     <td class="wholesale-quantity">${orderKg.format(totalKg)} kg</td>
     <td>${type === 'Emergencia' ? '<span class="wholesale-status is-urgent">Emergencia</span>' : esc(type)}</td>
     <td><span class="wholesale-status">${esc(status)}</span></td>
@@ -329,16 +330,16 @@ function wholesaleView() {
       </table></div>` : '<p class="wholesale-empty">El portal todavía no tiene productos para vincular.</p>';
     } else {
       content = externalOrders.length ? `<div class="table-wrap"><table class="wholesale-table wholesale-orders-table">
-        <thead><tr><th scope="col"><span class="sr-only">Selección</span></th><th scope="col">Pedido</th><th scope="col">Hora</th>
+        <thead><tr><th scope="col"><span class="sr-only">Selección</span></th><th scope="col">Pedido</th><th scope="col">Fecha</th>
           <th scope="col">Cliente</th><th scope="col">Productos</th><th scope="col">Total a preparar</th><th scope="col">Tipo</th><th scope="col">Estado</th><th scope="col">Importación</th></tr></thead>
         <tbody>${externalOrders.map(order => wholesaleOrderRow(order, catalog, variantsById, importedIds.has(order.id), previous.includes(order.id))).join('')}</tbody>
-      </table></div>` : '<p class="wholesale-empty">Todavía no entraron pedidos hoy en el Portal Mayorista.</p>';
+      </table></div>` : '<p class="wholesale-empty">No hay pedidos de los últimos 30 días en el Portal Mayorista.</p>';
     }
   }
   return `<section class="panel" aria-labelledby="wholesale-title">
     <div class="panel-head wholesale-header">
       <div><h2 id="wholesale-title">Portal Mayorista</h2>${wholesalePortal ? `<p>${wholesalePortal.demo ? 'Pedidos ficticios de muestra'
-        : `Pedidos de hoy${wholesalePortal.date ? ` · ${esc(wholesaleDate(wholesalePortal.date))}` : ''}`}${wholesaleUpdatedAt ? ` · Actualizado a las ${esc(wholesaleUpdatedAt)}` : ''}</p>` : ''}</div>
+        : `Pedidos de los últimos 30 días${wholesalePortal.from ? ` · ${esc(wholesaleDate(wholesalePortal.from))} al ${esc(wholesaleDate(wholesalePortal.date))}` : ''}`}${wholesaleUpdatedAt ? ` · Actualizado a las ${esc(wholesaleUpdatedAt)}` : ''}</p>` : ''}</div>
       <div class="actions" role="group" aria-label="Vistas de Portal Mayorista">
         <button type="button" data-wholesale-section="orders" aria-pressed="${!config}">Pedidos</button>
         <button type="button" data-wholesale-section="config" aria-pressed="${config}">Configuración</button>

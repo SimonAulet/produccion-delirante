@@ -143,7 +143,7 @@ const [mixedOrder] = validateOrders([{name: 'Granel y bolsas', lines: packagedLi
 const {id: wholesaleProductId, ...wholesaleProduct} = seed.orderProducts.find(({name}) => name === 'Blend Delirante 3 kg');
 const wholesaleOrder = {
   name: '#348 · Nemo Café',
-  wholesale: {source: 'muestra', orderId: '348', number: '#348', date: '2026-12-15', customer: 'Nemo Café', status: 'Pendiente', type: 'Normal'},
+  wholesale: {source: 'muestra', orderId: '348', number: '#348', date: '2026-12-15', customer: 'Nemo Café', status: 'Pendiente', type: 'Normal', notes: 'Primera línea\nSegunda línea'},
   lines: [{...wholesaleProduct, productId: wholesaleProductId, quantity: 8}],
 };
 const wholesaleRestored = restorePlanning(JSON.parse(JSON.stringify({...seed, orders: [wholesaleOrder]})));

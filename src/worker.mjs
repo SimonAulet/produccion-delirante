@@ -217,7 +217,7 @@ async function importWholesale(db, active, feed, records, current, orderIds, rei
   }
   const imported = [], skipped = [], nextOrders = [...orders];
   for (const id of new Set(orderIds)) {
-    const {number, date, customer, status, type, lines} = feed.orders.find(order => order.id === id);
+    const {number, date, customer, status, type, notes, lines} = feed.orders.find(order => order.id === id);
     if (already.has(id)) {
       skipped.push({number, reason: 'Ya importado.'});
       continue;
@@ -238,7 +238,7 @@ async function importWholesale(db, active, feed, records, current, orderIds, rei
     const order = {
       key: crypto.randomUUID(),
       name: `${number} · ${customer}`.slice(0, 100),
-      wholesale: {source: feed.source, orderId: id, number, date, customer, status, type},
+      wholesale: {source: feed.source, orderId: id, number, date, customer, status, type, ...(notes ? {notes} : {})},
       lines: localLines,
     };
     try {

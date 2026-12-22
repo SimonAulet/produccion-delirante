@@ -13,6 +13,7 @@
       "customer": "Nemo Café",
       "status": "Pendiente",
       "type": "Normal",
+      "notes": "Las etiquetas son para Blend de la Casa.",
       "lines": [{"variantId": "blend-casa-3kg", "quantity": 8}]
     },
     {

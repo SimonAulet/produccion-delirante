@@ -147,6 +147,8 @@ html { scroll-padding-top: 120px; }
 .wholesale-status.is-urgent { background: #fde4e1; color: #9a2a1b; }
 .wholesale-orders-table td { vertical-align: top; }
 .wholesale-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wholesale-time span { display: block; color: #52677a; }
+.wholesale-note { margin: 8px 0 0; padding: 6px 9px; max-width: 420px; border-left: 3px solid #d9a441; background: #fff8e8; font-size: .875rem; white-space: pre-line; overflow-wrap: anywhere; }
 .wholesale-lines { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; min-width: 210px; }
 .wholesale-customer { min-width: 130px; }
 .wholesale-line-kg { color: #52677a; white-space: nowrap; }
@@ -170,7 +172,7 @@ html { scroll-padding-top: 120px; }
 .wholesale-metadata { margin: 14px 0; font-size: .875rem; }
 .wholesale-metadata div { display: grid; grid-template-columns: 7em 1fr; gap: 8px; padding: 4px 0; }
 .wholesale-metadata dt { color: #52677a; }
-.wholesale-metadata dd { margin: 0; overflow-wrap: anywhere; }
+.wholesale-metadata dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .order-list { list-style: none; margin: 0; padding: 0; }
 .order-row {
   display: flex;
