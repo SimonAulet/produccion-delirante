@@ -134,9 +134,9 @@ function migrateRecipes(products, origins) {
   });
 }
 
-export function availableId(items) {
+export function availableId(items, minimum = 1) {
   const ids = new Set(items.map(({id}) => id));
-  let id = 1;
+  let id = minimum;
   while (ids.has(id)) id++;
   return id;
 }
@@ -151,7 +151,7 @@ function uniqueProductName(name, suffix, occupied) {
   }
 }
 
-export function syncBulkProducts(ingredients, catalog) {
+export function syncBulkProducts(ingredients, catalog, minimumId = 1) {
   const otherProducts = catalog.filter(({kind}) => kind !== 'bulk');
   const saved = new Map(catalog.filter(({kind}) => kind === 'bulk').map(product => [product.ingredientId, product]));
   const customNames = ingredients.map(({id}) => saved.get(id)).filter(product => product?.customName).map(({name}) => name);
@@ -161,7 +161,7 @@ export function syncBulkProducts(ingredients, catalog) {
     const previous = saved.get(ingredientId);
     const customName = previous?.customName ?? false;
     const product = {
-      id: previous?.id ?? availableId(reserved),
+      id: previous?.id ?? availableId(reserved, minimumId),
       kind: 'bulk',
       ingredientId,
       name: customName ? previous.name : uniqueProductName(name || 'Café sin nombre', ' Granel', occupied),
@@ -384,8 +384,19 @@ export function validateOrders(orders, planning) {
   validateNames(orders.map(order => order?.name), 'Pedidos');
   const ingredientIds = new Set(planning.products.map(({id}) => id));
   const legacyProducts = new Map(syncBulkProducts(planning.products, []).map(product => [product.ingredientId, product]));
-  return orders.map(({name, lines, wholesale}) => {
+  const orderKeys = new Set();
+  const identity = (key, keys) => {
+    if (key === undefined) return {};
+    if (typeof key !== 'string' || !/^[a-zA-Z0-9-]{1,100}$/.test(key) || key === 'reposicion' || keys.has(key)) {
+      throw new Error('La referencia de un pedido o renglón no es válida.');
+    }
+    keys.add(key);
+    return {key};
+  };
+  return orders.map(({name, lines, wholesale, key}) => {
     if (!Array.isArray(lines)) throw new Error(`${name}: revisá los renglones del pedido.`);
+    const lineKeys = new Set();
+    const orderIdentity = identity(key, orderKeys);
     let total = 0;
     const validLines = lines.map(line => {
       const {productId, quantity} = line ?? {};
@@ -396,18 +407,19 @@ export function validateOrders(orders, planning) {
         (kind !== 'bulk' && !Number.isSafeInteger(quantity))) {
         throw new Error(`${name}: revisá los productos y sus cantidades.`);
       }
-      if (kind === 'other') return {productId, kind, name: productName, quantity};
+      const lineIdentity = identity(line.key, lineKeys);
+      if (kind === 'other') return {...lineIdentity, productId, kind, name: productName, quantity};
       if (!['bulk', 'package'].includes(kind) || !ingredientIds.has(ingredientId) || !nonnegative(weight) || weight === 0 || (kind === 'bulk' && weight !== 1)) {
         throw new Error(`${name}: revisá el café y el peso de ${productName}.`);
       }
-      const saved = {productId, kind, ingredientId, name: productName, weight, quantity};
+      const saved = {...lineIdentity, productId, kind, ingredientId, name: productName, weight, quantity};
       const kg = orderLineWeight(saved);
       if (kg === 0) throw new Error(`${name}: revisá el peso de ${productName}.`);
       total += kg;
       return saved;
     });
     if (!Number.isFinite(total)) throw new Error(`${name}: la cantidad total supera el rango de cálculo.`);
-    return {name, lines: validLines, ...(wholesale === undefined ? {} : {wholesale: validateWholesaleReference(wholesale ?? {})})};
+    return {...orderIdentity, name, lines: validLines, ...(wholesale === undefined ? {} : {wholesale: validateWholesaleReference(wholesale ?? {})})};
   });
 }
 

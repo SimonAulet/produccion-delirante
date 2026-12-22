@@ -1,32 +1,86 @@
 import initialData from './seed.json' with {type: 'json'};
-import {availableOrderProducts, productionDate, restorePlanning, startProduction, validateOrders, wholesaleLineQuantity, wholesaleProductMatches} from './model.mjs';
+import {allocateFraccionado, availableOrderProducts, productionDate, rebuildOrderGrid, startProduction, suggestOrderPrint, validateOrders, wholesaleLineQuantity, wholesaleProductMatches} from './model.mjs';
 import {readWholesaleFeed} from './portal-mayorista.mjs';
 
-const fields = 'id, fecha AS date, inicio AS openedAt, revision, planificacion AS snapshot';
-const latest = db => db.prepare(`SELECT ${fields} FROM jornadas ORDER BY id DESC LIMIT 1`).first();
+import {
+  applyLotCorrections, convertLegacySessions, latestSession, loadSession, normalizeSession, productionStatements, sessionFields, storedSnapshot,
+} from './production-db.mjs';
+
 const json = (body, status = 200) => Response.json(body, {status, headers: {'Cache-Control': 'no-store'}});
 const conflict = () => json({error: 'La jornada cambió. Exportá un respaldo si tenés cambios pendientes y volvé a abrir la app.'}, 409);
 
-function record(row) {
-  return {...row, snapshot: JSON.parse(row.snapshot)};
+const archive = (db, id) => db.prepare(`SELECT ${sessionFields} FROM jornadas
+  WHERE id = ? AND cierre IS NOT NULL`).bind(id).first();
+
+async function presentSession(db, row) {
+  const {prepared, ...session} = await loadSession(db, row);
+  const catalogIds = await db.prepare(`SELECT
+    coalesce((SELECT max(id) FROM tipos_lote), 0) AS lot,
+    coalesce((SELECT max(id) FROM cafes_blends), 0) AS ingredient,
+    coalesce((SELECT max(origen_id) FROM cafes_blends), 0) AS coffee,
+    coalesce((SELECT max(id) FROM productos), 0) AS product`).first();
+  return {...session, catalogIds};
 }
 
-function insertSession(db, date, snapshot, previous) {
-  const {id = 0, revision = 0} = previous ?? {};
-  return db.prepare(`INSERT INTO jornadas (fecha, planificacion)
-    SELECT ?, ? WHERE NOT EXISTS (
-      SELECT 1 FROM jornadas WHERE id > ? OR (id = ? AND revision <> ?)
-    ) RETURNING ${fields}`)
-    .bind(date, JSON.stringify(snapshot), id, id, revision).first();
+function hasMissingLot({planning, orders, roastPlan, portioningStock, portioningBlends, blendComponentStock}, day) {
+  const byOrigin = new Map(planning.origins.map(origin => [origin.id, origin.lotId]));
+  const general = planning.lots[0].id;
+  const numbered = new Set(planning.lots.filter(lot => lot.number).map(lot => lot.id));
+  if (roastPlan.some(choice => choice.batches > 0 && !numbered.has(byOrigin.get(choice.coffeeId) ?? general))) return true;
+  const {blends} = allocateFraccionado(planning, orders, portioningStock, portioningBlends, blendComponentStock, day);
+  return blends.some(blend => blend.rows.some(row => row.weight > 0 && !row.number));
+}
+
+async function openSession(db, date, previous, reset = false) {
+  const base = previous ? (await loadSession(db, previous)).snapshot : initialData;
+  if (reset) base.products = base.products.map(product => ({...product, target: 0}));
+  const current = normalizeSession(startProduction(base, date));
+  const next = {id: (previous?.id ?? 0) + 1, date, openedAt: new Date().toISOString()};
+  const guard = 'EXISTS (SELECT 1 FROM jornadas WHERE id = ? AND registros_preparados = 0)';
+  const statements = await productionStatements(db, next, current, {guard, params: [next.id], updateConfig: !previous});
+  const insert = db.prepare(`INSERT INTO jornadas (id, fecha, inicio, planificacion)
+    SELECT ?, ?, ?, ? WHERE coalesce((SELECT max(id) FROM jornadas), 0) = ?
+      AND coalesce((SELECT revision FROM jornadas WHERE id = ?), 0) = ? RETURNING id`)
+    .bind(next.id, date, next.openedAt, storedSnapshot(current), previous?.id ?? 0, previous?.id ?? 0, previous?.revision ?? 0);
+  const finish = [];
+  if (previous) {
+    if (reset || hasMissingLot(normalizeSession(base), previous.date)) {
+      finish.push(db.prepare(`DELETE FROM jornadas WHERE id = ? AND ${guard}`).bind(previous.id, next.id));
+      finish.push(db.prepare(`DELETE FROM lotes WHERE jornada_id IS NULL AND
+        numero IN (SELECT l.value ->> '$.number' FROM json_each(?) l)
+        AND numero NOT IN (SELECT lote_numero FROM stock_inicial WHERE lote_numero IS NOT NULL)
+        AND numero NOT IN (SELECT lote_numero FROM tuestes WHERE lote_numero IS NOT NULL)
+        AND numero NOT IN (SELECT lote_numero FROM fraccionado WHERE lote_numero IS NOT NULL)
+        AND numero NOT IN (SELECT lote_origen FROM componentes_blend)
+        AND numero NOT IN (SELECT lote_numero FROM composiciones_blend) AND ${guard}`)
+        .bind(JSON.stringify(base.lots), next.id));
+    } else {
+      finish.push(
+        db.prepare(`UPDATE jornadas SET cierre = ? WHERE id = ? AND ${guard}`).bind(next.openedAt, previous.id, next.id),
+        db.prepare(`UPDATE pedidos SET estado = 'resuelto' WHERE jornada_id = ? AND ${guard}`).bind(previous.id, next.id),
+        db.prepare(`UPDATE tuestes SET estado = 'realizado' WHERE jornada_id = ? AND ${guard}`).bind(previous.id, next.id),
+        db.prepare(`UPDATE fraccionado SET estado = 'realizado' WHERE renglon_id IN (
+          SELECT r.id FROM renglones_pedido r JOIN pedidos p ON p.id = r.pedido_id WHERE p.jornada_id = ?
+        ) AND ${guard}`).bind(previous.id, next.id),
+      );
+    }
+  }
+  const [inserted, ...results] = await db.batch([insert, ...finish, ...statements,
+    db.prepare(`UPDATE jornadas SET registros_preparados = 1 WHERE id = ? AND registros_preparados = 0 RETURNING ${sessionFields}`).bind(next.id),
+  ]);
+  return inserted.results.length ? results.at(-1).results[0] : null;
 }
 
 async function currentSession(db, date) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const previous = await latest(db);
-    if (previous?.date === date) return record(previous);
-    const base = previous ? JSON.parse(previous.snapshot) : initialData;
-    const row = await insertSession(db, date, startProduction(base, date), previous);
-    if (row) return record(row);
+    let previous = await latestSession(db);
+    if (previous && !previous.prepared) {
+      await convertLegacySessions(db);
+      previous = await latestSession(db);
+    }
+    if (previous?.date === date) return previous;
+    const row = await openSession(db, date, previous);
+    if (row) return row;
   }
   throw new Error('No se pudo abrir la jornada actual. Volvé a intentarlo.');
 }
@@ -39,46 +93,57 @@ async function readRequest(request) {
   }
 }
 
-async function updateSession(request, db, date, reset) {
+async function saveSession(db, row, current, original, source) {
+  const scope = row.closedAt ? 'cierre IS NOT NULL' : 'cierre IS NULL AND id = (SELECT max(id) FROM jornadas)';
+  const sourceGuard = source ? 'AND coalesce((SELECT revision FROM portal_mayorista_configuracion WHERE fuente = ?), 0) = ?' : '';
+  const condition = `id = ? AND revision = ? AND ${scope} ${sourceGuard}`;
+  const params = [row.id, row.revision, ...(source ? [source.name, source.revision] : [])];
+  const guard = `EXISTS (SELECT 1 FROM jornadas WHERE ${condition})`;
+  const statements = await productionStatements(db, row, current, {guard, params, original, updateConfig: !row.closedAt});
+  const result = await db.batch([...statements, db.prepare(`UPDATE jornadas SET planificacion = ?, revision = revision + 1
+    WHERE ${condition} RETURNING ${sessionFields}`).bind(storedSnapshot(current), ...params)]);
+  return result.at(-1).results[0];
+}
+
+async function updateSession(request, db, date, reset, archivedId) {
   const data = await readRequest(request);
   if (!Number.isSafeInteger(data?.id) || !Number.isSafeInteger(data.revision)) {
     return json({error: 'La referencia a la jornada no es válida.'}, 400);
   }
-  const active = await latest(db);
-  if (active?.date !== date || active.id !== data.id) return conflict();
+  const row = archivedId ? await archive(db, archivedId) : await latestSession(db);
+  if (row?.id !== data.id || row.revision !== data.revision || (!archivedId && row.date !== date)) return conflict();
 
   if (reset) {
-    if (active.revision !== data.revision) return conflict();
-    const row = await insertSession(db, date, startProduction(JSON.parse(active.snapshot), date), active);
-    return row ? json(record(row), 201) : conflict();
+    const next = await openSession(db, date, row, true);
+    return next ? json(await presentSession(db, next), 201) : conflict();
   }
 
-  let snapshot;
   try {
-    const {planning, ...rest} = restorePlanning(data.snapshot);
-    snapshot = JSON.stringify({...planning, ...rest});
+    const current = normalizeSession(await applyLotCorrections(db, data.snapshot, row.date));
+    const {snapshot} = await loadSession(db, row);
+    const updated = await saveSession(db, row, current, snapshot);
+    return updated ? json({revision: updated.revision}) : conflict();
   } catch (err) {
-    return json({error: err.message}, 400);
+    if (!err.message.startsWith('D1_')) return json({error: err.message}, 400);
+    throw err;
   }
-  if (active.snapshot === snapshot) return json({revision: active.revision});
-
-  const row = await db.prepare(`UPDATE jornadas SET planificacion = ?, revision = revision + 1
-    WHERE id = ? AND revision = ? AND id = (SELECT MAX(id) FROM jornadas) RETURNING revision`)
-    .bind(snapshot, data.id, data.revision).first();
-  return row ? json(row) : conflict();
 }
 
-async function wholesaleRecords(db, source) {
+async function wholesaleRecords(db, source, day) {
   const [config, ledger] = await db.batch([
     db.prepare('SELECT vinculos, registro, revision FROM portal_mayorista_configuracion WHERE fuente = ?').bind(source),
-    db.prepare('SELECT pedido_externo AS id FROM portal_mayorista_importaciones WHERE fuente = ?').bind(source),
+    db.prepare(`SELECT pedido_externo AS id, max(jornada_id = ?) AS actual FROM (
+      SELECT pedido_externo, jornada_id FROM importaciones_pedido WHERE fuente = ?
+      UNION ALL SELECT pedido_externo, jornada_id FROM portal_mayorista_importaciones WHERE fuente = ?
+    ) GROUP BY pedido_externo`).bind(day, source, source),
   ]);
   const row = config.results[0];
   return {
     bindings: row ? JSON.parse(row.vinculos) : {},
     registry: row ? JSON.parse(row.registro) : {},
     revision: row?.revision ?? 0,
-    imported: ledger.results.map(({id}) => id),
+    imported: ledger.results.filter(({actual}) => actual).map(({id}) => id),
+    previous: ledger.results.filter(({actual}) => !actual).map(({id}) => id),
   };
 }
 
@@ -130,15 +195,19 @@ function wholesaleOverview(feed, records, planning) {
     variants,
     mappings: Object.fromEntries([...products].map(([id, product]) => [id, product?.id ?? null])),
     imported: records.imported,
+    previous: records.previous,
   };
 }
 
-async function importWholesale(db, active, feed, records, current, orderIds) {
+async function importWholesale(db, active, feed, records, current, orderIds, reimport) {
   if (!Array.isArray(orderIds) || orderIds.length === 0 || orderIds.length > 100 ||
     orderIds.some(id => typeof id !== 'string' || !feed.orders.some(order => order.id === id))) {
     return json({error: 'Seleccioná pedidos válidos del Portal Mayorista.'}, 400);
   }
-  const {planning, orders, ...rest} = current;
+  if (!reimport && orderIds.some(id => records.previous.includes(id))) {
+    return json({error: 'Confirmá la reimportación de los pedidos de otras jornadas.'}, 409);
+  }
+  const {planning, orders} = current;
   const variants = wholesaleVariants(feed, records.registry);
   const variantsById = new Map(variants.map(variant => [variant.id, variant]));
   const products = wholesaleProducts(feed, variants, records.bindings, planning);
@@ -160,13 +229,14 @@ async function importWholesale(db, active, feed, records, current, orderIds) {
     const localLines = lines.map(({variantId, quantity}) => {
       const product = products.get(variantId);
       const {id: productId, kind, name, ingredientId, weight = 1} = product;
-      return {productId, kind, name, ingredientId, weight, quantity: wholesaleLineQuantity(variantsById.get(variantId), product, quantity)};
+      return {key: crypto.randomUUID(), productId, kind, name, ingredientId, weight, quantity: wholesaleLineQuantity(variantsById.get(variantId), product, quantity)};
     });
     if (localLines.some(({quantity}) => quantity === null)) {
       skipped.push({number, reason: 'Hay cantidades que no se pueden convertir al producto del catálogo.'});
       continue;
     }
     const order = {
+      key: crypto.randomUUID(),
       name: `${number} · ${customer}`.slice(0, 100),
       wholesale: {source: feed.source, orderId: id, number, date, customer, status, type},
       lines: localLines,
@@ -180,23 +250,13 @@ async function importWholesale(db, active, feed, records, current, orderIds) {
   }
   if (!imported.length) return json({count: 0, skipped});
 
-  const snapshot = {...planning, ...rest, orders: nextOrders, totalsStale: true};
-  // La revisión de la jornada y la de los vínculos deben coincidir para ambas escrituras.
-  // D1 ejecuta el lote en una transacción y revierte todo si falla alguna escritura.
-  const activeGuard = `jornadas.id = ? AND revision = ? AND jornadas.id = (SELECT MAX(id) FROM jornadas)
-    AND COALESCE((SELECT revision FROM portal_mayorista_configuracion WHERE fuente = ?), 0) = ?`;
-  const guard = [active.id, active.revision, feed.source, records.revision];
-  const [, updated] = await db.batch([
-    db.prepare(`INSERT INTO portal_mayorista_importaciones (fuente, pedido_externo, jornada_id)
-      SELECT ?, pedidos.value, jornadas.id FROM jornadas, json_each(?) AS pedidos WHERE ${activeGuard}`)
-      .bind(feed.source, JSON.stringify(imported), ...guard),
-    db.prepare(`UPDATE jornadas SET planificacion = ?, revision = revision + 1 WHERE ${activeGuard} RETURNING revision`)
-      .bind(JSON.stringify(snapshot), ...guard),
-  ]);
-  if (!updated.results.length) return conflict();
+  const next = {...current, planning: rebuildOrderGrid(planning, nextOrders), orders: nextOrders,
+    orderPrint: suggestOrderPrint(planning, nextOrders), roastPlanStale: true};
+  const row = await saveSession(db, active, next, planning, {name: feed.source, revision: records.revision});
+  if (!row) return conflict();
   return json({
     count: imported.length, skipped,
-    session: {...active, revision: updated.results[0].revision, snapshot},
+    session: {...await presentSession(db, row), wholesaleEnabled: true},
     portal: wholesaleOverview(feed, {...records, imported: [...records.imported, ...imported]}, planning),
   });
 }
@@ -209,14 +269,14 @@ async function handleWholesale(request, db, date, mode, pathname, env) {
   const removing = pathname === '/api/portal-mayorista/registro' && request.method === 'DELETE';
   if (!overview && !link && !importing && !adding && !removing) return json({error: 'Acción no disponible.'}, 404);
   const feed = await readWholesaleFeed(mode, env);
-  const active = overview ? await currentSession(db, date) : await latest(db);
+  const active = overview ? await currentSession(db, date) : await latestSession(db);
   if (active?.date !== date) return conflict();
-  const current = restorePlanning(overview ? active.snapshot : JSON.parse(active.snapshot));
-  const records = await wholesaleRecords(db, feed.source);
+  const current = normalizeSession((await loadSession(db, active)).snapshot);
+  const records = await wholesaleRecords(db, feed.source, active.id);
   if (overview) return json(wholesaleOverview(feed, records, current.planning));
   const data = await readRequest(request);
   if (data?.id !== active.id || data.revision !== active.revision) return conflict();
-  if (importing) return importWholesale(db, active, feed, records, current, data.orderIds);
+  if (importing) return importWholesale(db, active, feed, records, current, data.orderIds, data.reimport === true);
   const variants = wholesaleVariants(feed, records.registry);
   const variant = variants.find(({id}) => id === data.variantId);
   if (link) {
@@ -265,7 +325,7 @@ export default {
         return await handleWholesale(request, DB, date, WHOLESALE_MODE, pathname, env);
       }
       if (pathname === '/api/jornada') {
-        if (request.method === 'GET') return json({...await currentSession(DB, date), ...(WHOLESALE_MODE && {wholesaleEnabled: true})});
+        if (request.method === 'GET') return json({...await presentSession(DB, await currentSession(DB, date)), ...(WHOLESALE_MODE && {wholesaleEnabled: true})});
         if (request.method === 'PUT') return await updateSession(request, DB, date, false);
       }
       if (pathname === '/api/reiniciar' && request.method === 'POST') {
@@ -274,15 +334,14 @@ export default {
       if (request.method === 'GET' && pathname === '/api/historial') {
         await currentSession(DB, date);
         const {results} = await DB.prepare(`SELECT id, fecha AS date, inicio AS openedAt
-          FROM jornadas WHERE id < (SELECT MAX(id) FROM jornadas) ORDER BY id DESC`).all();
+          FROM jornadas WHERE cierre IS NOT NULL ORDER BY id DESC`).all();
         return json(results);
       }
       const match = pathname.match(/^\/api\/historial\/(\d+)$/);
-      if (request.method === 'GET' && match) {
-        await currentSession(DB, date);
-        const row = await DB.prepare(`SELECT ${fields} FROM jornadas
-          WHERE id = ? AND id < (SELECT MAX(id) FROM jornadas)`).bind(Number(match[1])).first();
-        return row ? json(record(row)) : json({error: 'La jornada no está en el historial.'}, 404);
+      if (match && request.method === 'PUT') return await updateSession(request, DB, date, false, Number(match[1]));
+      if (match && request.method === 'GET') {
+        const row = await archive(DB, Number(match[1]));
+        return row ? json(await presentSession(DB, row)) : json({error: 'La jornada no está en el historial.'}, 404);
       }
       return json({error: 'Acción no disponible.'}, 404);
     } catch (err) {

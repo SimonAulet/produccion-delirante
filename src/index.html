@@ -28,7 +28,11 @@
     <div class="card accent"><span class="label">Kg de verde a tostar</span><strong id="summary-green"></strong></div>
   </section>
 </div>
-<div class="intro"><h1>Producción Delirante</h1></div>
+<div class="intro"><h1>Producción Delirante</h1>
+  <div id="history-editing" hidden>Editando jornada del <strong id="history-editing-date"></strong>
+    <button id="back-to-today" type="button">Volver a hoy</button>
+  </div>
+</div>
 <div class="workspace">
   <nav class="section-nav" aria-label="Secciones">
     <button data-tab="pedidos" class="active">Pedidos y stock</button>
@@ -95,7 +99,6 @@
     </div>
   </form>
 </dialog>
-<dialog id="destination-dialog" aria-labelledby="destination-title"><form method="dialog" id="destination-form"><h2 id="destination-title">Agregar columna vacía</h2><label>Nombre del pedido<input id="destination-name" maxlength="100" required autocomplete="off"></label><p id="destination-error" role="alert"></p><div class="actions"><button type="button" id="cancel-destination">Cancelar</button><button class="primary" type="submit">Agregar</button></div></form></dialog>
 <dialog id="order-detail-dialog" aria-labelledby="order-detail-title">
   <h2 id="order-detail-title"></h2>
   <dl id="order-detail-wholesale" class="wholesale-metadata" hidden></dl>

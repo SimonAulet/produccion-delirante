@@ -4,7 +4,7 @@
 
 El servidor local guarda la planificación en su base D1. **Exportar respaldo** descarga una copia en JSON de la planificación actual. **Importar** recupera una copia y reemplaza la planificación actual tras confirmar.
 
-La planificación abre en la jornada de hoy según la hora de Buenos Aires. Al cambiar de fecha o confirmar **Reiniciar producción**, la jornada anterior queda disponible en **Historial**. La nueva jornada conserva el pedido **Stock tostador**, empieza con el stock inicial en cero y regenera el plan de tueste. Los lotes quedan con la fecha de hoy y el número vacío. Al avanzar a otra jornada se descartan las ediciones de formularios que todavía estén sin guardar.
+La planificación abre en la jornada de hoy según la hora de Buenos Aires. Al cambiar de fecha, la jornada anterior queda disponible en **Historial** si la producción tiene sus lotes cargados. Desde ahí podés abrirla con **Editar jornada** y volver con **Volver a hoy**. **Reiniciar producción** descarta la jornada actual y pone a cero pedidos, stock y plan de tueste.
 
 Los casilleros decimales aceptan punto o coma. Al salir del campo, `12,5` queda escrito como `12.5`, y `23.` o `23,` quedan como `23`. Los valores inválidos se marcan en rojo con el aviso **Formato inválido**. Los casilleros de la grilla guardan los cambios válidos al salir del campo.
 
@@ -18,13 +18,11 @@ Al abrir un pedido guardado se ven los productos con su cantidad y las opciones 
 
 **Ver totales** muestra los blends en las primeras filas. En cada fila, **Stock necesario directo** suma los kg pedidos, incluido **Stock tostador**. **Stock necesario blends** muestra los kg de ese café que requiere el faltante de los blends. **Falta producir** y **Excedente** comparan ambas necesidades con el stock inicial. Las columnas de pedidos quedan a la derecha, con su propio desplazamiento horizontal. En pantallas angostas se muestran debajo del bloque de cálculos.
 
-Las cantidades se pueden editar o pegar desde una planilla. Una celda vacía vale cero. Tres bolsas de 250 g cuentan como 0,75 kg de su café o blend. **+ Agregar columna vacía** agrega una columna manual y **×** quita la columna correspondiente. Las ediciones directas en la grilla actualizan el cálculo de tueste.
-
-Al agregar, editar o borrar pedidos guardados, aparece el aviso **Totales de pedidos desactualizados** y se marcan en amarillo **Pedidos y stock** y **Tueste**. **Regenerar**, tanto en el aviso como en la grilla, reconstruye las columnas a partir de los pedidos guardados y suma sus kg por café o blend. También vuelve a armar la lista de **Impresión**. Conserva **Stock inicial** y **Stock tostador**. **Tueste** sigue marcado hasta regenerar las bachas en **Plan de tueste**.
+La grilla es de solo lectura y se actualiza al guardar los pedidos. Tres bolsas de 250 g cuentan como 0,75 kg de su café o blend. Para cambiar cantidades, abrí el pedido correspondiente. El plan de bachas se puede revisar o regenerar desde **Tueste**.
 
 ## Portal Mayorista
 
-En el servidor local, **Pedidos y stock → Portal Mayorista** abre una muestra con pedidos ficticios. Hacé clic en la fila de **#348** para abrir el detalle de Nemo Café. La ventanita muestra **Blend Delirante 3 kg** y **8 unidades**, igual que un pedido propio. Tildá los pedidos listos y usá **Importar seleccionados** para agregarlos a la jornada activa. Después, usá **Regenerar** desde **Pedidos y stock** para actualizar los totales y la impresión.
+En el servidor local, **Pedidos y stock → Portal Mayorista** abre una muestra con pedidos ficticios. Hacé clic en la fila de **#348** para abrir el detalle de Nemo Café. La ventanita muestra **Blend Delirante 3 kg** y **8 unidades**, igual que un pedido propio. Tildá los pedidos listos y usá **Importar seleccionados** para agregarlos a la jornada activa. Si un pedido ya se importó en otra jornada, la app pide confirmación para crear un pedido nuevo.
 
 En **Configuración** podés agregar y borrar productos y presentaciones del registro mayorista. Si borrás una entrada que aparece en un pedido del portal, ese renglón queda **Sin vincular**. Podés volver a vincularlo desde el pedido.
 
@@ -40,7 +38,7 @@ En modo `live`, el conector lee la API de solo lectura del portal (`/api/public/
 
 En **Pedidos y stock → Impresión**, cada pedido aparece desplegado como un ticket editable. Podés cambiar su nombre, **Ítem**, **Cantidad** y **Unidad**. La cantidad y la unidad se editan por separado. Por ejemplo, si cambiás **kg** por **un.**, el PDF usa **un.** con el mismo número. La fecha del día aparece en todas las fichas.
 
-Usá **+ Agregar pedido** para sumar un ticket, **+ Agregar ítem** para sumar un renglón y **Quitar pedido** para retirarlo de la tanda. Los cambios se guardan en la jornada y se aplican solo al PDF. **Regenerar**, en **Pedidos y stock**, reemplaza la tanda con los pedidos guardados y pone primero a **Stock tostador** si tiene cantidades cargadas.
+Usá **+ Agregar pedido** para sumar un ticket, **+ Agregar ítem** para sumar un renglón y **Quitar pedido** para retirarlo de la tanda. Los cambios se guardan en la jornada y se aplican solo al PDF. **Restablecer** reemplaza la tanda con los pedidos guardados y pone primero a **Stock tostador** si tiene cantidades cargadas.
 
 **Imprimir pedidos** descarga un solo PDF para la Epson, con una página de 72 mm de ancho por pedido. El largo de cada página se ajusta al contenido y deja espacio al pie. Cada página lleva el nombre del pedido y la fecha del día según la hora de Buenos Aires. Los números se alinean a la derecha y las unidades (**kg** o **un.**) arrancan en una posición fija.
 

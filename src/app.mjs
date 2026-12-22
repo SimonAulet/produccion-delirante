@@ -1,4 +1,4 @@
-import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, setRoastChoice, addRoastBatches, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, validateOrderPrint, orderLineWeight, rebuildOrderGrid, suggestOrderPrint, replaceCurrentStock, editCurrentStockEntry, undatedCurrentStock, renamePortioningStockLot, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, availableId, syncBulkProducts, portioningOrders, portioningBlendRemainder, validatePortioningBlends, portioningLabels, validatePortioningPrint, availableOrderProducts, wholesaleProductMatches, wholesaleLineQuantity, allocateFraccionado, validatePortioningStock, portioningStockFromLot, stockPortionWeight, updatePortioningStock, validateBlendComponentStock, updateBlendComponentStock, retainPortioningOrderStock, renameBlendComponentStockLot} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, setRoastChoice, addRoastBatches, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, validateOrderPrint, orderLineWeight, rebuildOrderGrid, suggestOrderPrint, replaceCurrentStock, editCurrentStockEntry, undatedCurrentStock, renamePortioningStockLot, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, syncBulkProducts, portioningOrders, portioningBlendRemainder, validatePortioningBlends, portioningLabels, validatePortioningPrint, availableOrderProducts, wholesaleProductMatches, wholesaleLineQuantity, allocateFraccionado, validatePortioningStock, portioningStockFromLot, stockPortionWeight, updatePortioningStock, validateBlendComponentStock, updateBlendComponentStock, retainPortioningOrderStock, renameBlendComponentStockLot} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
@@ -14,7 +14,7 @@ const raw = n => n === 0 ? '' : Number(n.toPrecision(12)).toLocaleString('en-US'
 const decimalText = value => value.trim().replace(',', '.').replace(/\.$/, '');
 const esc = x => String(x).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const configTabs = ['config-coffees', 'config-products', 'config-lots'];
-let state, roastPlan, roastLabels, roastProduction, liveRoast, orders, orderPrint, totalsStale, roastPlanStale, draft, tab = 'pedidos', dirty = false;
+let state, roastPlan, roastLabels, roastProduction, liveRoast, orders, orderPrint, roastPlanStale, draft, tab = 'pedidos', dirty = false;
 let portioningPrint, portioningBlends, portioningStock, blendComponentStock;
 let totalsOpen = false;
 let roastCalculationOpen = false;
@@ -32,7 +32,7 @@ function notice(msg = '') {
 }
 
 function planningBackup() {
-  return {...state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction, portioningPrint, portioningBlends, portioningStock, blendComponentStock};
+  return {...state, roastPlan, orders, orderPrint, roastPlanStale, roastLabels, roastProduction, portioningPrint, portioningBlends, portioningStock, blendComponentStock};
 }
 
 async function d1Request(path, method = 'GET', payload) {
@@ -56,7 +56,7 @@ function save(message = 'Cambios guardados') {
   saveQueue = saveQueue.then(async () => {
     try {
       const {id, revision} = session;
-      const result = await d1Request('jornada', 'PUT', {id, revision, snapshot});
+      const result = await d1Request(session.closedAt ? `historial/${id}` : 'jornada', 'PUT', {id, revision, snapshot});
       session.revision = result.revision;
       saveError = null;
       $('#saved').textContent = pendingSaves === 1 ? message : 'Guardando…';
@@ -74,8 +74,14 @@ function save(message = 'Cambios guardados') {
 }
 
 function applySession({snapshot, ...metadata}) {
-  ({planning: state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction, portioningPrint, portioningBlends, portioningStock, blendComponentStock} = restorePlanning(snapshot));
+  ({planning: state, roastPlan, orders, orderPrint, roastPlanStale, roastLabels, roastProduction, portioningPrint, portioningBlends, portioningStock, blendComponentStock} = restorePlanning(snapshot));
   session = metadata;
+  const archived = Boolean(session.closedAt);
+  $('#history-editing').hidden = !archived;
+  $('#history-editing-date').textContent = archived ? wholesaleDate(session.date) : '';
+  $('#restart-production').hidden = archived;
+  $('[data-tab="wholesale"]').hidden = archived || !session.wholesaleEnabled;
+  state = rebuildOrderGrid(state, orders);
   dirty = false;
   draft = structuredClone(state);
 }
@@ -90,8 +96,10 @@ async function changeSession(reset = false) {
     await saveQueue;
     if (saveError) throw saveError;
     const {id, revision} = session;
+    const archived = session.closedAt;
     const next = reset ? await d1Request('reiniciar', 'POST', {id, revision}) : await d1Request('jornada');
-    applySession(next);
+    applySession({...next, wholesaleEnabled: next.wholesaleEnabled ?? session.wholesaleEnabled});
+    if (archived) tab = 'pedidos';
     document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
     $('#saved').textContent = reset ? 'Producción reiniciada' : 'Nueva jornada';
     notice();
@@ -111,7 +119,7 @@ async function changeSession(reset = false) {
 
 function checkProductionDay() {
   refreshToday();
-  if (session && session.date < productionDate()) void changeSession();
+  if (session && !session.closedAt && session.date < productionDate()) void changeSession();
 }
 
 function commitGrid(next, message, stockAssignments = portioningStock, blendAssignments = blendComponentStock) {
@@ -147,13 +155,10 @@ function regeneratePlanning(step) {
     regenerateRoastPrint(planning, plan);
     roastPlan = plan;
     roastPlanStale = false;
-  } else {
-    roastPlanStale ||= totalsStale;
   }
-  totalsStale = false;
   state = planning;
   orderPrint = suggestOrderPrint(planning, orders);
-  save(step === 'all' ? 'Planificación regenerada' : 'Totales e impresión de pedidos actualizados');
+  save(step === 'all' ? 'Planificación regenerada' : 'Impresión de pedidos restablecida');
 }
 
 function input(value, attrs, label) {
@@ -218,14 +223,6 @@ function refreshSummary() {
   $('#summary-roast').textContent = liveRoast ? fmt(liveRoast.totals.roasted) : '—';
 }
 
-function totalsWarning(inRoast = false) {
-  if (!totalsStale) return '';
-  const action = inRoast ? 'all' : 'base';
-  const label = inRoast ? 'Regenerar todo' : 'Regenerar';
-  return `<div class="roast-status" role="status"><strong>Totales de pedidos desactualizados.</strong>
-    <span>Los pedidos cambiaron. <button type="button" class="text-button" data-regenerate="${action}">${label}</button></span></div>`;
-}
-
 function printOrdersButton() {
   return `<button id="print-orders" class="primary" type="button"${orderPrint.length ? '' : ' disabled'}>Imprimir pedidos</button>`;
 }
@@ -275,7 +272,7 @@ function wholesaleLineText({variantId, quantity}, variants) {
     : `${orderKg.format(quantity)} × ${name}${kg ? ` <span class="wholesale-line-kg">(${orderKg.format(kg)} kg)</span>` : ''}`;
 }
 
-function wholesaleOrderRow(order, catalog, variants, imported) {
+function wholesaleOrderRow(order, catalog, variants, imported, previous) {
   const {id, number, date, time, customer, status, type, lines} = order;
   const needsMapping = !lines.length || lines.some(({variantId}) => !wholesaleLinkedProduct(variants.get(variantId), catalog));
   let invalidQuantity = false;
@@ -300,7 +297,8 @@ function wholesaleOrderRow(order, catalog, variants, imported) {
     <td>${type === 'Emergencia' ? '<span class="wholesale-status is-urgent">Emergencia</span>' : esc(type)}</td>
     <td><span class="wholesale-status">${esc(status)}</span></td>
     <td>${imported ? '<span class="wholesale-status is-imported">Ya importado</span>' : needsMapping ? '<span class="wholesale-status needs-mapping">Sin vincular</span>'
-      : invalidQuantity ? '<span class="wholesale-status needs-mapping">Revisar cantidad</span>' : 'Listo'}</td>
+      : invalidQuantity ? '<span class="wholesale-status needs-mapping">Revisar cantidad</span>'
+      : previous ? 'Importado en otra jornada' : 'Listo'}</td>
   </tr>`;
 }
 
@@ -313,7 +311,7 @@ function wholesaleView() {
   } else if (!wholesalePortal) {
     content = '<p class="wholesale-empty" role="status">Cargando Portal Mayorista…</p>';
   } else {
-    const {source, variants, orders: externalOrders, imported} = wholesalePortal;
+    const {source, variants, orders: externalOrders, imported, previous = []} = wholesalePortal;
     const catalog = availableOrderProducts(state);
     const variantsById = new Map(variants.map(variant => [variant.id, variant]));
     const importedIds = new Set(imported);
@@ -333,7 +331,7 @@ function wholesaleView() {
       content = externalOrders.length ? `<div class="table-wrap"><table class="wholesale-table wholesale-orders-table">
         <thead><tr><th scope="col"><span class="sr-only">Selección</span></th><th scope="col">Pedido</th><th scope="col">Hora</th>
           <th scope="col">Cliente</th><th scope="col">Productos</th><th scope="col">Total a preparar</th><th scope="col">Tipo</th><th scope="col">Estado</th><th scope="col">Importación</th></tr></thead>
-        <tbody>${externalOrders.map(order => wholesaleOrderRow(order, catalog, variantsById, importedIds.has(order.id))).join('')}</tbody>
+        <tbody>${externalOrders.map(order => wholesaleOrderRow(order, catalog, variantsById, importedIds.has(order.id), previous.includes(order.id))).join('')}</tbody>
       </table></div>` : '<p class="wholesale-empty">Todavía no entraron pedidos hoy en el Portal Mayorista.</p>';
     }
   }
@@ -485,7 +483,7 @@ $('#wholesale-catalog-form').onsubmit = async e => {
   try {
     await saveQueue;
     if (saveError) throw saveError;
-    const product = {id: availableId(state.orderProducts), name: productName.value.trim(), kind: kind.value};
+    const product = {id: nextCatalogId('product', state.orderProducts), name: productName.value.trim(), kind: kind.value};
     if (product.kind === 'package') Object.assign(product, {ingredientId: Number(ingredientId.value), weight: numeric(weight.value)});
     const orderProducts = validate({...state, orderProducts: [...state.orderProducts, product]}).orderProducts;
     const result = await d1Request('jornada', 'PUT', {id: session.id, revision: session.revision, snapshot: {...planningBackup(), orderProducts}});
@@ -518,7 +516,7 @@ $('#wholesale-registry-form').onsubmit = e => {
 };
 
 function ordersView() {
-  return `${totalsWarning()}<section class="panel order-overview" aria-labelledby="orders-heading">
+  return `<section class="panel order-overview" aria-labelledby="orders-heading">
     <div class="panel-head panel-head-stacked">
       <div class="panel-head-row">
         <h2 id="orders-heading">Pedidos</h2>
@@ -1225,16 +1223,16 @@ function orderPrintCard({name, lines}, index, date) {
 }
 
 function orderPrintView() {
-  const date = productionDate();
+  const {date} = session;
   return `<section class="order-print" aria-labelledby="order-print-heading">
     <header class="order-print-toolbar">
       <h2 id="order-print-heading">Impresión de pedidos</h2>
       <div class="actions">
+        <button id="reset-order-print" type="button" data-regenerate="base">Restablecer</button>
         <button id="add-print-order" type="button">+ Agregar pedido</button>
         ${printOrdersButton()}
       </div>
     </header>
-    ${totalsStale ? '<p class="roast-status" role="status">Hay cambios en los pedidos guardados. Para actualizar esta tanda, usá Regenerar en Pedidos y stock.</p>' : ''}
     ${orderPrint.length ? `<div class="order-print-cards">${orderPrint.map((ticket, index) => orderPrintCard(ticket, index, date)).join('')}</div>`
       : '<p class="panel empty">No hay pedidos para imprimir.</p>'}
   </section>`;
@@ -1247,9 +1245,7 @@ function gridProducts(products = state.products) {
 function orderGrid() {
   const products = gridProducts();
   const balances = orderBalances({products});
-  const destinations = state.destinations.map((d, j) =>
-    `<th scope="col">${esc(d)}<button class="remove" data-remove="${j}" aria-label="Quitar destino ${esc(d)}" title="Quitar destino">×</button></th>`
-  ).join('');
+  const destinations = state.destinations.map(name => `<th scope="col">${esc(name)}</th>`).join('');
   const balanceRows = products.map((p, i) => `<tr>
     <th scope="row"><span title="${esc(p.name)}">${esc(p.name)}</span></th>
     <td>${fmt(p.stock)}</td>
@@ -1258,21 +1254,15 @@ function orderGrid() {
     <td class="computed" id="need-${i}">${fmt(balances[i].need)}</td>
     <td class="surplus" id="surplus-${i}">${balances[i].surplus ? fmt(balances[i].surplus) : '—'}</td>
   </tr>`).join('');
-  const orderRows = products.map((p, i) => `<tr>
+  const orderRows = products.map(p => `<tr>
     <th class="orders-product" scope="row"><span title="${esc(p.name)}">${esc(p.name)}</span></th>
-    <td>${input(p.target, `data-row="${i}" data-col="0"`, `${p.name}, Stock tostador`)}</td>
-    ${p.orders.map((v, j) =>
-      `<td>${input(v, `data-row="${i}" data-col="${j + 1}"`, `${p.name}, ${state.destinations[j]}`)}</td>`
-    ).join('')}
+    <td>${fmt(p.target)}</td>
+    ${p.orders.map(value => `<td>${fmt(value)}</td>`).join('')}
   </tr>`).join('');
   return `
     <div class="panel">
       <div class="panel-head">
-        <div><h2>Pedidos y stock</h2><p>Cantidades en kg. Las celdas vacías equivalen a cero.</p></div>
-        <div class="actions">
-          <button id="add-destination">+ Agregar columna vacía</button>
-          <button id="regenerate-orders" class="warning-action" type="button" data-regenerate="base">Regenerar</button>
-        </div>
+        <div><h2>Pedidos y stock</h2><p>Cantidades en kg. Editá los pedidos para modificar los totales.</p></div>
       </div>
       ${products.length ? `<div class="order-grid">
         <table class="order-balances" aria-label="Stock y producción por café o blend">
@@ -1291,7 +1281,6 @@ function orderGrid() {
           </table>
         </div>
       </div>` : '<p class="config-empty">Agregá cafés o blends desde Configuración.</p>'}
-      <div class="hint">Usá Tab o Enter para navegar. Podés pegar bloques numéricos en las columnas de pedidos.</div>
     </div>`;
 }
 
@@ -1448,7 +1437,7 @@ function roastView() {
     <td>${esc(o.name)}</td><td data-roast-needed="${o.id}">${fmt(o.roasted)}</td><td>${fmt(o.loss * 100)} %</td>
     <td class="computed">${fmt(o.green)}</td><td>${fmt(o.batch)}</td><td>${fmt(o.batches)}</td>
   </tr>`).join('');
-  return totalsWarning(true) + `
+  return `
     <div id="roast-plan-warning" class="roast-status" role="status" hidden>
       <strong>Plan de tueste desactualizado.</strong>
       <button type="button" class="text-button" data-regenerate="all">Regenerar</button>
@@ -1836,7 +1825,8 @@ function historyView() {
     <div class="history-content">
       ${chooser}
       ${!chooser || historyError ? `<p role="status">${esc(status)}</p>` : ''}
-      ${historyRecord ? historyDetails(historyRecord) : historySelection && !historyError ? '<p role="status">Cargando jornada…</p>' : ''}
+      ${historyRecord ? `<div class="actions"><button type="button" id="edit-history">Editar jornada</button></div>
+        ${historyDetails(historyRecord)}` : historySelection && !historyError ? '<p role="status">Cargando jornada…</p>' : ''}
     </div>
   </section>`;
 }
@@ -1890,6 +1880,26 @@ async function selectHistory(id) {
     const wasFocused = document.activeElement.id === 'history-session';
     render();
     if (wasFocused) $('#history-session').focus();
+  }
+}
+
+async function editHistory(id) {
+  if (changingSession || hasInvalid() || (dirty && !confirm('¿Descartar los cambios de configuración sin guardar?'))) return;
+  changingSession = true;
+  $('main').inert = true;
+  try {
+    await saveQueue;
+    if (saveError) throw saveError;
+    applySession(await d1Request(`historial/${id}`));
+    tab = 'pedidos';
+    $('#saved').textContent = 'Jornada del historial cargada';
+    notice();
+    render();
+  } catch (err) {
+    notice(err.message);
+  } finally {
+    $('main').inert = false;
+    changingSession = false;
   }
 }
 
@@ -1962,11 +1972,10 @@ function render() {
 function refreshNavigation() {
   const planNeedsReview = roastPlanStale || roastCards(liveRoast?.coffees ?? [], roastPlan).some(card => card.needsReview);
   const planWarning = $('#roast-plan-warning');
-  if (planWarning) planWarning.hidden = totalsStale || !planNeedsReview;
+  if (planWarning) planWarning.hidden = !planNeedsReview;
   document.querySelectorAll('[data-tab]').forEach(b => {
     const active = b.dataset.tab === tab;
-    const stale = (b.dataset.tab === 'pedidos' && totalsStale) ||
-      (b.dataset.tab === 'tueste' && (totalsStale || planNeedsReview));
+    const stale = b.dataset.tab === 'tueste' && planNeedsReview;
     b.classList.toggle('active', active || (b.dataset.tab === 'config' && configTabs.includes(tab)));
     b.setAttribute('aria-current', active ? 'page' : 'false');
     b.dataset.stale = String(stale);
@@ -1990,10 +1999,8 @@ function refreshGrid() {
   });
 }
 
-function setCell(product, col, value) {
-  if (tab === 'pedidos' && col === 0) product.target = value;
-  else if (tab === 'pedidos') product.orders[col - 1] = value;
-  else product[tab] = value;
+function setCell(product, value) {
+  product.target = value;
 }
 
 function hasInvalid() {
@@ -2010,7 +2017,7 @@ function go(next) {
     if (configTabs.includes(next)) draft = structuredClone(state);
   }
   tab = next;
-  if (tab === 'config-products') draft.orderProducts = syncBulkProducts(draft.products, draft.orderProducts);
+  if (tab === 'config-products') syncDraftProducts();
   notice();
   if (tab === 'history') void loadHistory();
   else {
@@ -2204,7 +2211,7 @@ $('#content').addEventListener('focusout', e => {
     const value = numeric(el.value, tab === 'stock');
     const next = structuredClone(state);
     const product = gridProducts(next.products)[Number(el.dataset.row)];
-    setCell(product, Number(el.dataset.col), value);
+    setCell(product, value);
     commitGrid(next);
     el.value = decimalText(el.value);
     el.defaultValue = el.value;
@@ -2309,13 +2316,13 @@ $('#content').addEventListener('paste', e => {
     const rows = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n')
       .map(r => r.split('\t').map(value => numeric(value, tab === 'stock')));
     const row = Number(el.dataset.row), col = Number(el.dataset.col);
-    const width = tab === 'pedidos' ? state.destinations.length + 1 : 1;
+    const width = 1;
     if (row + rows.length > state.products.length || rows.some(values => col + values.length > width)) {
       throw new Error('El bloque excede la grilla editable.');
     }
     const next = structuredClone(state);
     const products = gridProducts(next.products);
-    rows.forEach((values, i) => values.forEach((v, j) => setCell(products[row + i], col + j, v)));
+    rows.forEach(([value], i) => setCell(products[row + i], value));
     commitGrid(next);
     notice();
     render();
@@ -2355,8 +2362,22 @@ $('#content').addEventListener('keydown', e => {
   }
 });
 
+function nextCatalogId(type, items) {
+  const max = Math.max(session.catalogIds?.[type] ?? 0, ...items.map(({id}) => id));
+  session.catalogIds ??= {};
+  session.catalogIds[type] = max + 1;
+  return max + 1;
+}
+
+function syncDraftProducts() {
+  session.catalogIds ??= {};
+  const max = session.catalogIds.product ?? 0;
+  draft.orderProducts = syncBulkProducts(draft.products, draft.orderProducts, max + 1);
+  session.catalogIds.product = Math.max(max, ...draft.orderProducts.map(product => product.id));
+}
+
 function addProduct(fields) {
-  draft.products.push({id: availableId([...state.products, ...draft.products]), name: '', stock: 0, target: 0,
+  draft.products.push({id: nextCatalogId('ingredient', [...state.products, ...draft.products]), name: '', stock: 0, target: 0,
     orders: state.destinations.map(() => 0), ...fields});
 }
 
@@ -2397,7 +2418,7 @@ addLotForm.onsubmit = e => {
     addLotError.hidden = false;
     return;
   }
-  const id = availableId([...state.lots, ...draft.lots]);
+  const id = nextCatalogId('lot', [...state.lots, ...draft.lots]);
   draft.lots.push({id, name, number: '', date: ''});
   dirty = true;
   addLotDialog.close();
@@ -2411,7 +2432,7 @@ function editCatalog(button) {
   const generalLotId = draft.lots[0].id;
   let focus;
   if (button.id === 'add-coffee') {
-    const id = availableId([...state.origins, ...draft.origins]);
+    const id = nextCatalogId('coffee', [...state.origins, ...draft.origins]);
     const index = draft.origins.push({id, name: '', loss: 0, batch: 0, lotId: generalLotId}) - 1;
     addProduct({coffeeId: id});
     focus = `[data-coffee="${index}"][data-field="name"]`;
@@ -2442,7 +2463,7 @@ function editCatalog(button) {
   } else if (removeComponent !== undefined) {
     draft.products[Number(blend)].components.splice(Number(removeComponent), 1);
   } else if (button.id === 'add-fractionated' || button.id === 'add-non-coffee') {
-    const id = availableId([...state.orderProducts, ...draft.orderProducts]);
+    const id = nextCatalogId('product', [...state.orderProducts, ...draft.orderProducts]);
     const product = {id, name: ''};
     if (button.id === 'add-fractionated') draft.orderProducts.push({kind: 'package', ingredientId: 0, weight: 0, ...product});
     else draft.orderProducts.push({...product, kind: 'other'});
@@ -2471,6 +2492,7 @@ function editCatalog(button) {
 }
 
 function saveConfig() {
+  syncDraftProducts();
   const next = validate(draft);
   calculate(next);
   validateOrders(orders, next);
@@ -2490,7 +2512,9 @@ function saveConfig() {
 function deleteOrders(remaining, message) {
   portioningStock = validatePortioningStock(portioningStock, remaining, state);
   orders = remaining;
-  totalsStale = true;
+  state = rebuildOrderGrid(state, orders);
+  roastPlanStale = true;
+  orderPrint = suggestOrderPrint(state, orders);
   save(message);
   notice();
   render();
@@ -2555,7 +2579,10 @@ $('#content').addEventListener('click', async e => {
         render();
         $(`[data-wholesale-section="${wholesaleSection}"]`).focus();
       } else if (b.id === 'import-wholesale') {
-        await changeWholesale('importar', 'POST', {orderIds: [...wholesaleSelected]});
+        const orderIds = [...wholesaleSelected];
+        const repeated = wholesalePortal.orders.filter(order => orderIds.includes(order.id) && wholesalePortal.previous?.includes(order.id));
+        if (repeated.length && !confirm(`Los pedidos ${repeated.map(order => order.number).join(', ')} ya se importaron en otra jornada. ¿Importarlos como pedidos nuevos?`)) return;
+        await changeWholesale('importar', 'POST', {orderIds, reimport: repeated.length > 0});
       } else if (b.id === 'reload-wholesale') {
         await loadWholesalePortal();
       } else if (b.id === 'refresh-wholesale') {
@@ -2590,7 +2617,7 @@ $('#content').addEventListener('click', async e => {
     } else if (b.id === 'load-manual-roast') {
       openManualRoast();
     } else if (b.id === 'reset-roast-lots') {
-      saveRoastLots(resetLots(state.lots, productionDate()), 'Lotes reiniciados');
+      saveRoastLots(resetLots(state.lots, session.date), 'Lotes reiniciados');
       notice();
       render();
       $('#reset-roast-lots').focus({preventScroll: true});
@@ -2599,8 +2626,8 @@ $('#content').addEventListener('click', async e => {
       notice();
       render();
       const focus = tab === 'pedidos'
-        ? $('#order-totals:not([hidden]) #regenerate-orders') ?? $('#toggle-order-totals')
-        : $('#regenerate-roast') ?? $('#reset-roast-print');
+        ? $('#toggle-order-totals')
+        : $('#regenerate-roast') ?? $('#reset-roast-print') ?? $('#reset-order-print');
       focus?.focus({preventScroll: true});
     } else if (b.dataset.printRoast || b.id === 'print-orders') {
       notice();
@@ -2669,19 +2696,8 @@ $('#content').addEventListener('click', async e => {
       openPortioningStock(orderStockTarget(b));
     } else if (b.dataset.viewOrder !== undefined) {
       showOrderDetail(Number(b.dataset.viewOrder));
-    } else if (b.id === 'add-destination') {
-      $('#destination-error').textContent = '';
-      $('#destination-name').value = '';
-      $('#destination-dialog').showModal();
-      $('#destination-name').focus();
-    } else if (b.dataset.remove !== undefined) {
-      const index = Number(b.dataset.remove);
-      const next = structuredClone(state);
-      next.destinations.splice(index, 1);
-      next.products.forEach(p => p.orders.splice(index, 1));
-      commitGrid(next);
-      notice();
-      render();
+    } else if (b.id === 'edit-history') {
+      void editHistory(historySelection);
     }
   } catch (err) {
     notice(err.message);
@@ -2692,23 +2708,6 @@ window.addEventListener('beforeprint', () => {
   const date = $('#roast-print-date');
   if (date) date.textContent = `Café Delirante · ${new Date().toLocaleString('es-AR')}`;
 });
-
-$('#cancel-destination').onclick = () => $('#destination-dialog').close();
-$('#destination-form').onsubmit = e => {
-  e.preventDefault();
-  try {
-    const next = structuredClone(state);
-    next.destinations.push($('#destination-name').value.trim());
-    next.products.forEach(product => product.orders.push(0));
-    commitGrid(next);
-    $('#destination-dialog').close();
-    notice();
-    render();
-    $('#add-destination').focus();
-  } catch (err) {
-    $('#destination-error').textContent = err.message;
-  }
-};
 
 const orderDialog = $('#order-dialog');
 const orderDetail = $('#order-detail-dialog');
@@ -2991,8 +2990,9 @@ function readOrderLine(row) {
     if (date && !number) orderLineError(numberField, 'Ingresá el número de lote para esa fecha.');
     return {productId, quantity, date, number};
   }
-  if (kind === 'other') return {productId, kind, name, quantity};
-  return {productId, kind, ingredientId, name, weight, quantity};
+  const key = savedOrderProducts.get(search)?.key ?? crypto.randomUUID();
+  if (kind === 'other') return {key, productId, kind, name, quantity};
+  return {key, productId, kind, ingredientId, name, weight, quantity};
 }
 
 function parseOrderQuantity(field, product) {
@@ -3174,9 +3174,9 @@ $('#order-form').onsubmit = e => {
     if (isNew && !lines.length) throw new Error('Agregá al menos un producto con su cantidad.');
     const next = orders.slice();
     const index = selectedOrder ?? next.length;
-    next[index] = {...orders[index], name: $('#order-name').value.trim(), lines};
+    next[index] = {key: crypto.randomUUID(), ...orders[index], name: $('#order-name').value.trim(), lines};
     const updated = validateOrders(next, state);
-    totalsStale ||= JSON.stringify(orders[index]) !== JSON.stringify(updated[index]);
+    roastPlanStale ||= JSON.stringify(orders[index]) !== JSON.stringify(updated[index]);
     if (!isNew && orders[index].name !== updated[index].name) {
       portioningStock = {...portioningStock, overrides: portioningStock.overrides.map(entry =>
         entry.order === orders[index].name ? {...entry, order: updated[index].name} : entry
@@ -3184,6 +3184,8 @@ $('#order-form').onsubmit = e => {
     }
     portioningStock = validatePortioningStock(portioningStock, updated, state);
     orders = updated;
+    state = rebuildOrderGrid(state, orders);
+    orderPrint = suggestOrderPrint(state, orders);
     save('Pedido guardado');
     orderDialog.close();
     selectedOrder = null;
@@ -3223,7 +3225,8 @@ $('#file').onchange = async e => {
     if (file.size > 10e6) throw new Error('El respaldo supera el tamaño permitido.');
     const restored = restorePlanning(JSON.parse(await file.text()));
     if (!confirm('Importar reemplazará toda la planificación actual, incluidos los cambios sin guardar. ¿Continuar?')) return;
-    ({planning: state, roastPlan, orders, orderPrint, totalsStale, roastPlanStale, roastLabels, roastProduction, portioningPrint, portioningBlends, portioningStock, blendComponentStock} = restored);
+    ({planning: state, roastPlan, orders, orderPrint, roastPlanStale, roastLabels, roastProduction, portioningPrint, portioningBlends, portioningStock, blendComponentStock} = restored);
+    state = rebuildOrderGrid(state, orders);
     save();
     dirty = false;
     draft = structuredClone(state);
@@ -3237,9 +3240,13 @@ $('#file').onchange = async e => {
 };
 
 $('#retry-d1').onclick = () => { if (session && !changingSession) void save(); };
+$('#back-to-today').onclick = () => {
+  if (dirty && !confirm('¿Descartar los cambios de configuración sin guardar?')) return;
+  void changeSession();
+};
 $('#restart-production').onclick = () => {
   const pending = dirty || hasInvalid() ? ' Se descartarán los cambios sin guardar del formulario abierto.' : '';
-  if (confirm(`La jornada actual quedará en Historial. Se vaciarán los demás pedidos y el stock inicial, se reiniciarán los lotes y se recalculará el tueste con el Stock tostador vigente.${pending} ¿Reiniciar producción?`)) {
+  if (confirm(`Se descartará la jornada actual. Se vaciarán los pedidos, el stock y el plan de tueste. Los números de lote quedarán vacíos.${pending} ¿Reiniciar producción?`)) {
     void changeSession(true);
   }
 };
@@ -3262,9 +3269,7 @@ try {
   $('#storage-hint').textContent = 'Guardado en D1';
   $('#import').disabled = false;
   $('main').inert = false;
-  $('#restart-production').hidden = false;
   $('[data-tab="history"]').hidden = false;
-  $('[data-tab="wholesale"]').hidden = !session.wholesaleEnabled;
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) checkProductionDay();
   });
