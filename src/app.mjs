@@ -116,9 +116,10 @@ function checkProductionDay() {
 
 function commitGrid(next, message, stockAssignments = portioningStock, blendAssignments = blendComponentStock) {
   const planning = validate(next);
+  const assignments = validatePortioningStock(stockAssignments, orders, planning);
   liveRoast = calculateRoast(planning);
   state = planning;
-  portioningStock = stockAssignments;
+  portioningStock = assignments;
   blendComponentStock = blendAssignments;
   save(message);
 }
@@ -658,17 +659,17 @@ function portioningOrdersView({tickets, stock}) {
   const expanded = new Set(Array.from(document.querySelectorAll('[data-portioning-order][open]'), el => el.dataset.portioningOrder));
   const assigned = tickets.some(({lines}) => lines.some(({lots}) => lots.length));
   const hasDatedStock = [...stock.values()].some(lots => lots.length);
-  const requested = new Set(tickets.flatMap(({lines}) => lines.map(({id}) => id)));
+  const requested = new Set(tickets.filter(({key}) => key !== null).flatMap(({lines}) => lines.map(({id}) => id)));
   const hasUndatedStock = state.products.some(({id, stock, stockLots = []}) =>
     requested.has(id) && exceedsStock(stock, stockLots.reduce((sum, lot) => sum + lot.quantity, 0))
   );
   const rows = tickets.map(({name, lines}, index) => `<li><details data-portioning-order="${index}"${expanded.has(String(index)) ? ' open' : ''}>
-    <summary class="order-row"><span>${esc(name)}</span><strong>${fmt(orderWeight(orders[index]))} kg</strong></summary>
+    <summary class="order-row"><span>${esc(name)}</span><strong>${fmt(lines.reduce((sum, {total}) => sum + total, 0))} kg</strong></summary>
     <div class="portioning-order-detail">
       ${lines.length ? lines.map(line => {
-        const {id, name, total, left, number, lots} = line;
+        const {id, name, total, undated, demand, left, number, lots} = line;
         const inventory = stock.get(id);
-        const editable = lots.length || inventory.some(({available}) => available > 0);
+        const editable = lots.length || (demand.length && inventory.some(({available}) => available > 0));
         const today = stockPortionWeight(Array.from(left, ([unit, quantity]) => ({unit, quantity})));
         return `<div class="portioning-order-product" data-portioning-product="${id}">
           <h3>${esc(name)} <span>${fmt(total)} kg</span></h3>
@@ -682,6 +683,9 @@ function portioningOrdersView({tickets, stock}) {
                   aria-label="Editar asignaciones de ${esc(name)}" title="Editar asignaciones"${editable ? '' : ' disabled'}>✎</button>
               </span>
             </li>
+            ${undated ? `<li class="portioning-stock-lot">
+              <strong>${fmt(undated)} kg</strong><span class="portioning-stock-meta">Stock inicial sin lote</span>
+            </li>` : ''}
             ${inventory.map((lot, index) => portioningOrderStockRow(line, lot, index)).join('')}
           </ul>
         </div>`;
@@ -740,7 +744,7 @@ function editOrderStockRow(button) {
   const {orderIndex, id} = target;
   const lotIndex = Number(button.closest('[data-portioning-stock-lot]').dataset.portioningStockLot);
   const allocation = fraccionadoStock();
-  const {name, lines} = allocation.tickets[orderIndex];
+  const {key, lines} = allocation.tickets[orderIndex];
   const line = lines.find(line => line.id === id);
   const lot = allocation.stock.get(id)[lotIndex];
   const previous = line.lots.find(({date, number}) => date === lot.date && number === lot.number);
@@ -752,7 +756,7 @@ function editOrderStockRow(button) {
     for (const {unit, quantity} of added.portions) portions.set(unit, (portions.get(unit) ?? 0) + quantity);
     lots.push({...added, portions: Array.from(portions, ([unit, quantity]) => ({unit, quantity}))});
   }
-  portioningStock = updatePortioningStock(portioningStock, allocation, name, id, lots);
+  portioningStock = updatePortioningStock(portioningStock, allocation, key, id, lots);
   save('Asignaciones de stock guardadas');
   const row = `${portioningProductSelector(target)} [data-portioning-stock-lot="${lotIndex}"]`;
   refreshPortioningOrders(`${row} button:not([disabled])`, orderIndex);
@@ -809,7 +813,7 @@ portioningStockForm.onsubmit = e => {
     const orderIndex = Number(portioningStockForm.dataset.orderIndex);
     const id = Number(portioningStockForm.dataset.productId);
     const allocation = fraccionadoStock();
-    const {name, lines} = allocation.tickets[orderIndex];
+    const {key, lines} = allocation.tickets[orderIndex];
     const line = lines.find(line => line.id === id);
     const inputs = [...portioningStockForm.querySelectorAll('input')];
     if (inputs.some(field => field.value !== field.defaultValue)) {
@@ -833,7 +837,7 @@ portioningStockForm.onsubmit = e => {
       if (line.demand.some(({unit, quantity}) => exceedsStock(quantities.get(unit) ?? 0, quantity))) {
         throw new Error(`${line.name}: la asignación supera la cantidad pedida para una presentación.`);
       }
-      portioningStock = updatePortioningStock(portioningStock, allocation, name, id, lots);
+      portioningStock = updatePortioningStock(portioningStock, allocation, key, id, lots);
       save('Asignaciones de stock guardadas');
     }
     portioningStockDialog.close();
@@ -2470,6 +2474,7 @@ function saveConfig() {
   const next = validate(draft);
   calculate(next);
   validateOrders(orders, next);
+  portioningStock = validatePortioningStock(portioningStock, orders, next);
   const coffeeIds = new Set(next.origins.map(({id}) => id));
   roastPlan = roastPlan.filter(({coffeeId}) => coffeeId === undefined || coffeeIds.has(coffeeId));
   portioningBlends = validatePortioningBlends(portioningBlends, next);

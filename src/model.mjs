@@ -16,6 +16,7 @@ const nameKey = name => name.trim().toLowerCase();
 const validTotal = shares => Math.abs(shares.reduce((sum, share) => sum + share, 0) - 1) <= 1e-8;
 const validId = id => Number.isSafeInteger(id) && id > 0;
 const generalLot = {id: 1, name: 'General', number: '', date: ''};
+const roasterStockName = 'Stock tostador';
 const productionDay = new Intl.DateTimeFormat('es-AR', {
   timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit',
 });
@@ -319,14 +320,16 @@ function ordersFromGrid(planning) {
   }));
 }
 
+function roasterStockLines({products}) {
+  return products.flatMap(({id, name, target}) => target > 0 ? [{productId: id, name, quantity: target}] : []);
+}
+
 export function suggestOrderPrint(planning, orders) {
-  const stock = planning.products.filter(({target}) => target > 0).map(({name, target}) => ({
-    name, quantity: target, unit: 'kg',
-  }));
+  const stock = roasterStockLines(planning).map(({name, quantity}) => ({name, quantity, unit: 'kg'}));
   const tickets = orders.map(({name, lines}) => ({
     name, lines: lines.map(({name, quantity, kind}) => ({name, quantity, unit: kind === 'bulk' ? 'kg' : 'un.'})),
   }));
-  return stock.length ? [{name: 'Stock tostador', lines: stock}, ...tickets] : tickets;
+  return stock.length ? [{name: roasterStockName, lines: stock}, ...tickets] : tickets;
 }
 
 export function validateOrderPrint(tickets) {
@@ -500,10 +503,17 @@ export function rebuildOrderGrid(planning, orders) {
   };
 }
 
+function portioningOrderList(planning, orders) {
+  const lines = roasterStockLines(planning);
+  // El pedido de reposición tiene su propia identidad, aunque un cliente use el mismo nombre.
+  return lines.length ? [{name: roasterStockName, key: null, lines}, ...orders] : orders;
+}
+
 export function portioningOrders(planning, orders) {
-  const {products} = rebuildOrderGrid(planning, orders);
-  return orders.map(({name}, index) => ({
-    name,
+  const list = portioningOrderList(planning, orders);
+  const {products} = rebuildOrderGrid(planning, list);
+  return list.map(({name, key = name}, index) => ({
+    name, key,
     lines: products.flatMap(({id, name, orders: weights}) =>
       weights[index] > 0 ? [{id, name, quantity: weights[index]}] : []
     ),
@@ -532,8 +542,8 @@ export function renamePortioningStockLot(settings, productId, previous, replacem
   })};
 }
 
-function portioningStockDemand(orders) {
-  return orders.map(({name, lines}) => {
+function portioningStockDemand(planning, orders) {
+  return portioningOrderList(planning, orders).map(({name, key = name, lines}) => {
     const demand = new Map();
     for (const line of lines) {
       if (line.kind === 'other') continue;
@@ -543,16 +553,16 @@ function portioningStockDemand(orders) {
       portions.set(unit, (portions.get(unit) ?? 0) + line.quantity);
       demand.set(id, portions);
     }
-    return {name, demand};
+    return {name, key, demand};
   });
 }
 
 function portioningStockBasis(product, demands) {
   return JSON.stringify([
     (product.stockLots ?? []).map(({date, number, quantity}) => [date, number, quantity]),
-    demands.flatMap(({name, demand}) => {
+    demands.flatMap(({key, demand}) => {
       const portions = demand.get(product.id);
-      return portions ? [[name, [...portions].sort(([a], [b]) => b - a)]] : [];
+      return portions ? [[key, [...portions].sort(([a], [b]) => b - a)]] : [];
     }),
   ]);
 }
@@ -588,9 +598,9 @@ export function validatePortioningStock(data = {}, orders, planning) {
   const {automatic = true, overrides = [], retained} = data;
   if (typeof automatic !== 'boolean' || (retained !== undefined && !Array.isArray(retained))) throw new Error(error);
   const products = new Map(planning.products.map(product => [product.id, product]));
-  const demands = portioningStockDemand(orders);
-  const items = new Set(demands.flatMap(({name, demand}) => [...demand.keys()].filter(id => products.has(id))
-    .map(id => orderStockKey(name, id))));
+  const demands = portioningStockDemand(planning, orders);
+  const items = new Set(demands.flatMap(({key, demand}) => [...demand.keys()].filter(id => products.has(id))
+    .map(id => orderStockKey(key, id))));
   const valid = {automatic, overrides: validatePortioningAllocations(overrides, items, error)};
   if (retained === undefined) return valid;
   const groups = new Map();
@@ -626,10 +636,10 @@ export function portioningStockFromLot(line, {date, number, available}) {
 
 function retainPortioningStock(productId, basis, tickets, overrides) {
   const manual = new Set(overrides.filter(entry => entry.productId === productId).map(({order}) => order));
-  const allocations = tickets.flatMap(({name, lines}) => {
-    if (manual.has(name)) return [];
+  const allocations = tickets.flatMap(({key, lines}) => {
+    if (manual.has(key)) return [];
     const line = lines.find(({id}) => id === productId);
-    return line ? [{order: name, productId, lots: line.lots}] : [];
+    return line ? [{order: key, productId, lots: line.lots}] : [];
   });
   return {productId, basis, allocations};
 }
@@ -664,7 +674,7 @@ function portioningInventory(planning, day) {
 export function allocatePortioningStock(planning, orders, settings, day, inventory = portioningInventory(planning, day)) {
   const ingredients = productLots(planning);
   const products = new Map(planning.products.map(product => [product.id, product]));
-  const demands = portioningStockDemand(orders);
+  const demands = portioningStockDemand(planning, orders);
   const basis = productId => portioningStockBasis(products.get(productId), demands);
   let retained = settings.retained?.filter(group => products.has(group.productId) && group.basis === basis(group.productId));
   if (!retained) {
@@ -680,15 +690,20 @@ export function allocatePortioningStock(planning, orders, settings, day, invento
   const byProduct = new Map(ingredients.map(({product}) => [product.id, []]));
   const overrides = new Map(settings.overrides.map(entry => [orderStockKey(entry.order, entry.productId), entry.lots]));
   const reserved = new Map(retained.flatMap(({allocations}) => allocations.map(entry => [orderStockKey(entry.order, entry.productId), entry.lots])));
-  const tickets = demands.map(({name, demand}) => {
-    return {name, lines: ingredients.flatMap(({product, lot}) => {
+  const tickets = demands.map(({name, key, demand}) => {
+    return {name, key, lines: ingredients.flatMap(({product, lot}) => {
       const {id} = product;
       if (!demand.has(id)) return [];
       const left = new Map(demand.get(id));
-      const portions = Array.from(left, ([unit, quantity]) => ({unit, quantity})).sort((a, b) => b.unit - a.unit);
-      const line = {id, name: product.name, total: stockPortionWeight(portions), demand: portions, left, number: lot.number, lots: []};
-      const key = orderStockKey(name, id);
-      byProduct.get(id).push({line, fixed: overrides.get(key), held: reserved.get(key)});
+      const total = stockPortionWeight(Array.from(left, ([unit, quantity]) => ({unit, quantity})));
+      // El saldo sin lote puede quedar en el tostador sin asignarse a un pedido de cliente.
+      const undated = key === null ? Math.min(total, Math.max(0, undatedCurrentStock(product))) : 0;
+      if (undated) left.set(0, subtractWeight(total, undated));
+      const portions = Array.from(left, ([unit, quantity]) => ({unit, quantity}))
+        .filter(({quantity}) => quantity > 0).sort((a, b) => b.unit - a.unit);
+      const line = {id, name: product.name, total, undated, demand: portions, left, number: lot.number, lots: []};
+      const stockKey = orderStockKey(key, id);
+      byProduct.get(id).push({line, key, fixed: overrides.get(stockKey), held: reserved.get(stockKey)});
       return [line];
     })};
   });
@@ -718,7 +733,7 @@ export function allocatePortioningStock(planning, orders, settings, day, invento
           if (lot) assign(line, lot, entry.portions);
         }
       }
-      requests.sort((a, b) => b.line.total - a.line.total);
+      requests.sort((a, b) => Number(a.key === null) - Number(b.key === null) || b.line.total - a.line.total);
       for (const {line, fixed, held} of requests) {
         if (fixed || held) continue;
         for (const lot of lots) if (lot.available) assign(line, lot, line.demand);
@@ -729,7 +744,7 @@ export function allocatePortioningStock(planning, orders, settings, day, invento
 }
 
 export function portioningBlendTotals(planning, orders) {
-  return productLots(rebuildOrderGrid(planning, orders)).flatMap(({product, lot}) => {
+  return productLots(rebuildOrderGrid(planning, portioningOrderList(planning, orders))).flatMap(({product, lot}) => {
     if (!product.components) return [];
     const {id, name, orders: weights} = product;
     return [{id, name, lot, total: weights.reduce((sum, weight) => sum + weight, 0)}];
@@ -815,13 +830,14 @@ export function allocateFraccionado(planning, orders, settings, blendLots, compo
   }
   const blends = portioningBlendTotals(planning, orders);
   const prepared = new Map();
-  if (blends.some(({id, total}) => total > 0 && inventory.get(id).length)) {
+  if (blends.some(({total}) => total > 0)) {
     const {tickets} = allocatePortioningStock(planning, orders, settings, day, inventory);
     const blendIds = new Set(blends.map(({id}) => id));
     for (const {lines} of tickets) {
-      for (const {id, lots} of lines) {
+      for (const {id, undated, lots} of lines) {
         if (blendIds.has(id)) {
-          prepared.set(id, (prepared.get(id) ?? 0) + lots.reduce((sum, lot) => sum + stockPortionWeight(lot.portions), 0));
+          const assigned = lots.reduce((sum, lot) => sum + stockPortionWeight(lot.portions), undated);
+          prepared.set(id, (prepared.get(id) ?? 0) + assigned);
         }
       }
     }
@@ -966,7 +982,7 @@ export function validatePortioningPrint({minimum = 3, maximum = 10, selections =
 
 export function portioningLabels(tickets, {minimum, maximum, selections}) {
   let count = 0;
-  return tickets.map(({name, lines}) => ({
+  return tickets.map(({name, key: orderKey = name, lines}) => ({
     name,
     labels: lines.flatMap(({id, name: coffee, quantity}) => {
       const ratio = quantity / maximum;
@@ -978,7 +994,7 @@ export function portioningLabels(tickets, {minimum, maximum, selections}) {
       if (count > 10_000) throw new Error('La tanda supera las 10.000 etiquetas. Aumentá el máximo por etiqueta.');
       return Array.from({length: parts}, (_, index) => {
         const weight = exact || index < parts - 1 ? maximum : Number((quantity - index * maximum).toPrecision(15));
-        const key = JSON.stringify([name, id, index, weight]);
+        const key = JSON.stringify([orderKey, id, index, weight]);
         const defaultEnabled = weight >= minimum || minimum - weight <= minimum * Number.EPSILON * 4;
         return {key, coffee, weight, enabled: selections[key] ?? defaultEnabled};
       });
