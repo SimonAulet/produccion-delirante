@@ -24,9 +24,9 @@ Desactivar las referencias en desuso y conservar sus IDs. Varios cafés pueden c
 
 ## Pedidos
 
-- Cada **pedido** tiene ID, jornada, fecha, nombre, destinatario y estado. Inicialmente se usan los destinatarios «Genérico interno» y «Genérico mayorista». Stock tostador se identifica como reposición propia.
+- Cada **pedido** tiene un número interno único, consecutivo desde 1. Se asigna al guardar o importar, se conserva al cerrar la jornada y no se reutiliza. También se guardan la jornada, la fecha, el nombre, el destinatario y el estado. Stock tostador se identifica como reposición propia y queda fuera de la numeración.
 - Cada **renglón** tiene ID, pedido, producto, cantidad, unidad y los datos vigentes al pedirlo (nombre, café o blend y peso unitario). **Totales** es de solo lectura y se calcula desde los pedidos. Para cambiar cantidades se edita el pedido.
-- Cada plataforma mantiene sus equivalencias de productos. **Importaciones** vincula plataforma, ID externo, pedido interno y fecha. Al reimportar en otra jornada, avisar y crear un pedido interno nuevo. El vínculo externo admite varias importaciones y la anterior queda intacta.
+- Cada plataforma mantiene sus equivalencias de productos. **Importaciones** vincula plataforma, ID externo, pedido interno y fecha. Cada reimportación crea un pedido interno con un número nuevo, incluso dentro de la misma jornada. Las importaciones anteriores conservan su referencia externa.
 
 ## Producción
 

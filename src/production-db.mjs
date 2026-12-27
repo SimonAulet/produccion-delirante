@@ -7,6 +7,11 @@ export const latestSession = db => db.prepare(`SELECT ${sessionFields} FROM jorn
 
 const selectDay = db => db.prepare(`SELECT ${sessionFields} FROM jornadas WHERE id = ?`);
 
+export async function orderNumbers(db, day) {
+  const {results} = await db.prepare('SELECT clave, numero FROM pedidos WHERE jornada_id = ? AND numero IS NOT NULL').bind(day).all();
+  return Object.fromEntries(results.map(({clave, numero}) => [clave, numero]));
+}
+
 function orderData(orders, planning) {
   const reposicion = planning.roasterStockOrder ?? generateRoasterStockOrder(planning);
   const all = [{key: 'reposicion', name: 'Stock tostador', ...reposicion}, ...orders];
@@ -60,7 +65,7 @@ export async function applyLotCorrections(db, snapshot, day) {
 export async function loadSession(db, row) {
   const snapshot = await applyLotCorrections(db, JSON.parse(row.snapshot), row.date);
   if (!row.prepared) return {...row, snapshot};
-  const {results} = await db.prepare(`SELECT p.clave AS pedido_clave, p.nombre AS pedido_nombre, p.datos_externos, p.reposicion, p.estado,
+  const {results} = await db.prepare(`SELECT p.clave AS pedido_clave, p.nombre AS pedido_nombre, p.numero, p.datos_externos, p.reposicion, p.estado,
     r.clave, r.producto_referencia, r.nombre_producto, r.cafe_blend_id, r.cantidad, r.unidad, r.peso_unitario_kg
     FROM pedidos p LEFT JOIN renglones_pedido r ON r.pedido_id = p.id
     WHERE p.jornada_id = ? ORDER BY p.posicion, r.posicion`).bind(row.id).all();
@@ -70,6 +75,7 @@ export async function loadSession(db, row) {
     let order = orders.get(entry.pedido_clave);
     if (!order) {
       order = {key: entry.pedido_clave, name: entry.pedido_nombre, lines: []};
+      if (entry.numero !== null) order.number = entry.numero;
       if (entry.datos_externos) order.wholesale = JSON.parse(entry.datos_externos);
       orders.set(order.key, order);
       if (entry.reposicion) roasterStockOrder = {enabled: entry.estado !== 'inhabilitado', lines: order.lines};
@@ -339,6 +345,13 @@ export async function productionStatements(db, row, current, {guard, params, upd
       posicion = excluded.posicion, fecha = excluded.fecha, nombre = excluded.nombre,
       estado = excluded.estado, datos_externos = excluded.datos_externos`,
   row.id, row.date, row.closedAt ? 'resuelto' : 'en_curso', orders);
+  write(`WITH nuevos AS MATERIALIZED (
+    SELECT id, row_number() OVER (ORDER BY posicion, id) AS consecutivo
+    FROM pedidos WHERE jornada_id = ? AND reposicion = 0 AND numero IS NULL
+  ) UPDATE pedidos AS p SET numero = (SELECT ultimo FROM secuencia_pedidos WHERE id = 1) + nuevos.consecutivo
+    FROM nuevos WHERE p.id = nuevos.id AND @guard`, row.id);
+  write(`UPDATE secuencia_pedidos SET ultimo = max(ultimo,
+    coalesce((SELECT max(numero) FROM pedidos WHERE jornada_id = ?), 0)) WHERE id = 1 AND @guard`, row.id);
   write(`DELETE FROM fraccionado WHERE renglon_id IN
     (SELECT r.id FROM renglones_pedido r JOIN pedidos p ON p.id = r.pedido_id WHERE p.jornada_id = ?) AND @guard`, row.id);
   write(`DELETE FROM renglones_pedido AS r WHERE EXISTS (

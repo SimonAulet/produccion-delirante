@@ -235,7 +235,7 @@ export function validate(s) {
     throw new Error('La cantidad de productos, cafés o destinos supera el máximo.');
   }
   const {sourceDate, destinations} = s;
-  validateNames(destinations, 'Pedidos');
+  if (!destinations.every(validName)) throw new Error('Revisá los nombres de los pedidos.');
   validateNames(s.origins.map(o => o?.name), 'Cafés');
   validateNames(s.products.map(p => p?.name), 'Productos');
   const lots = validateLots(s.lots);
@@ -340,19 +340,26 @@ export function roasterStockQuantities({products, roasterStockOrder}) {
     .map(line => ({productId: line.ingredientId, quantity: orderLineWeight(line)})));
 }
 
+export function orderTitle({name, number, wholesale}) {
+  const original = wholesale && `${wholesale.number} · ${wholesale.customer}`.slice(0, 100);
+  const label = wholesale && name === original ? wholesale.customer : name;
+  return number === undefined ? label : `#${number} · ${label}`;
+}
+
 export function suggestOrderPrint(planning, orders) {
-  return ordersWithRoasterStock(planning, orders).map(({name, lines}) => ({
-    name, lines: lines.map(({name, quantity, kind}) => ({name, quantity, unit: kind === 'bulk' ? 'kg' : 'un.'})),
+  return ordersWithRoasterStock(planning, orders).map(({key, name, lines}) => ({
+    name, ...(key && {orderKey: key}), lines: lines.map(({name, quantity, kind}) => ({name, quantity, unit: kind === 'bulk' ? 'kg' : 'un.'})),
   }));
 }
 
 export function validateOrderPrint(tickets) {
   if (!Array.isArray(tickets) || tickets.length > 101) throw new Error('La tanda admite hasta 101 pedidos.');
   return tickets.map(ticket => {
-    const {name, lines} = ticket ?? {};
+    const {name, lines, orderKey} = ticket ?? {};
     const error = 'Revisá los nombres, cantidades y unidades de los pedidos a imprimir.';
     if (typeof name !== 'string' || name.length > 100 || !Array.isArray(lines)) throw new Error(error);
-    return {name, lines: lines.map(line => {
+    if (orderKey !== undefined && (typeof orderKey !== 'string' || !/^[a-zA-Z0-9-]{1,100}$/.test(orderKey))) throw new Error(error);
+    return {name, ...(orderKey && {orderKey}), lines: lines.map(line => {
       const {name, quantity, kind} = line ?? {};
       // Los respaldos anteriores guardaban el tipo de producto en lugar de la unidad.
       const unit = Object.hasOwn(line ?? {}, 'unit') ? line.unit : kind === 'bulk' ? 'kg' :
@@ -395,7 +402,8 @@ function validateWholesaleReference({source, orderId, number, date, customer, st
 
 export function validateOrders(orders, planning) {
   if (!Array.isArray(orders) || orders.length > 100) throw new Error('La lista admite hasta 100 pedidos.');
-  validateNames(orders.map(order => order?.name), 'Pedidos');
+  if (!orders.every(order => validName(order?.name))) throw new Error('Revisá los nombres de los pedidos.');
+  validateNames(orders.filter(order => order.key === undefined).map(order => order.name), 'Pedidos');
   const ingredientIds = new Set(planning.products.map(({id}) => id));
   const legacyProducts = new Map(syncBulkProducts(planning.products, []).map(product => [product.ingredientId, product]));
   const orderKeys = new Set();
@@ -407,7 +415,8 @@ export function validateOrders(orders, planning) {
     keys.add(key);
     return {key};
   };
-  return orders.map(({name, lines, wholesale, key}) => {
+  return orders.map(({name, number, lines, wholesale, key}) => {
+    if (number !== undefined && !validId(number)) throw new Error('El número interno del pedido no es válido.');
     if (!Array.isArray(lines)) throw new Error(`${name}: revisá los renglones del pedido.`);
     const lineKeys = new Set();
     const orderIdentity = identity(key, orderKeys);
@@ -433,7 +442,8 @@ export function validateOrders(orders, planning) {
       return saved;
     });
     if (!Number.isFinite(total)) throw new Error(`${name}: la cantidad total supera el rango de cálculo.`);
-    return {...orderIdentity, name, lines: validLines, ...(wholesale === undefined ? {} : {wholesale: validateWholesaleReference(wholesale ?? {})})};
+    return {...orderIdentity, name, ...(number !== undefined && {number}), lines: validLines,
+      ...(wholesale === undefined ? {} : {wholesale: validateWholesaleReference(wholesale ?? {})})};
   });
 }
 
@@ -544,8 +554,8 @@ function ordersWithRoasterStock(planning, orders) {
 export function portioningOrders(planning, orders) {
   const list = ordersWithRoasterStock(planning, orders);
   const {products} = rebuildOrderGrid(planning, list);
-  return list.map(({name, key = name}, index) => ({
-    name, key,
+  return list.map((order, index) => ({
+    name: orderTitle(order), key: order.key === undefined ? order.name : order.key,
     lines: products.flatMap(({id, name, orders: weights}) =>
       weights[index] > 0 ? [{id, name, quantity: weights[index]}] : []
     ),
@@ -575,7 +585,8 @@ export function renamePortioningStockLot(settings, productId, previous, replacem
 }
 
 function portioningStockDemand(planning, orders) {
-  return ordersWithRoasterStock(planning, orders).map(({name, key = name, lines}) => {
+  return ordersWithRoasterStock(planning, orders).map(order => {
+    const {name, key = name, lines} = order;
     const demand = new Map();
     for (const line of lines) {
       if (line.kind === 'other') continue;
@@ -585,7 +596,7 @@ function portioningStockDemand(planning, orders) {
       portions.set(unit, (portions.get(unit) ?? 0) + line.quantity);
       demand.set(id, portions);
     }
-    return {name, key, demand};
+    return {name: orderTitle(order), key, demand};
   });
 }
 

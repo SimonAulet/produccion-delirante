@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,orderLineWeight,orderBalances,rebuildOrderGrid,suggestOrderPrint,addCurrentStock,replaceCurrentStock,productLots,productionDate,startProduction} from './src/model.mjs';
 import {generateRoasterStockOrder, portioningOrders, portioningBlendTotals, portioningBlendRemainder, portioningLabels, validatePortioningPrint} from './src/model.mjs';
-import {addRoastBatches, setRoastChoice, wholesaleLineQuantity} from './src/model.mjs';
+import {addRoastBatches, setRoastChoice, orderTitle, wholesaleLineQuantity} from './src/model.mjs';
 import {allocatePortioningStock, portioningStockFromLot, stockPortionWeight, updatePortioningStock} from './src/model.mjs';
 import {editCurrentStockEntry, renamePortioningStockLot, undatedCurrentStock} from './src/model.mjs';
 import {allocateFraccionado, retainPortioningOrderStock, updateBlendComponentStock} from './src/model.mjs';
@@ -148,6 +148,13 @@ const wholesaleOrder = {
 };
 const wholesaleRestored = restorePlanning(JSON.parse(JSON.stringify({...seed, orders: [wholesaleOrder]})));
 assert.deepEqual(wholesaleRestored.orders, [wholesaleOrder]);
+const repeatedWholesale = validateOrders([
+  {...wholesaleOrder, key: 'primera-importacion', number: 1},
+  {...wholesaleOrder, key: 'segunda-importacion', number: 2},
+], seed);
+assert.deepEqual(restorePlanning({...rebuildOrderGrid(seed, repeatedWholesale), orders: repeatedWholesale}).orders, repeatedWholesale);
+assert.deepEqual(repeatedWholesale.map(orderTitle), ['#1 · Nemo Café', '#2 · Nemo Café']);
+assert.deepEqual(suggestOrderPrint(seed, repeatedWholesale).slice(-2).map(({orderKey}) => orderKey), ['primera-importacion', 'segunda-importacion']);
 assert.equal(rebuildOrderGrid(wholesaleRestored.planning, wholesaleRestored.orders).products.find(({id}) => id === wholesaleProduct.ingredientId).orders[0], 24);
 assert.equal(wholesaleLineQuantity({unit: 'bolsa', weightKg: .5}, wholesaleProduct, 4), 4);
 assert.equal(wholesaleLineQuantity({unit: 'bolsa', weightKg: .5}, productsInOrder[3], 4), 4);

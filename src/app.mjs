@@ -1,4 +1,4 @@
-import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, setRoastChoice, addRoastBatches, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, validateOrderPrint, orderLineWeight, rebuildOrderGrid, suggestOrderPrint, replaceCurrentStock, editCurrentStockEntry, undatedCurrentStock, renamePortioningStockLot, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, syncBulkProducts, portioningOrders, portioningBlendRemainder, validatePortioningBlends, portioningLabels, validatePortioningPrint, availableOrderProducts, wholesaleProductMatches, wholesaleLineQuantity, allocateFraccionado, validatePortioningStock, portioningStockFromLot, stockPortionWeight, updatePortioningStock, validateBlendComponentStock, updateBlendComponentStock, retainPortioningOrderStock, renameBlendComponentStockLot, generateRoasterStockOrder, roasterStockQuantities} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, setRoastChoice, addRoastBatches, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, validateOrderPrint, orderLineWeight, orderTitle, rebuildOrderGrid, suggestOrderPrint, replaceCurrentStock, editCurrentStockEntry, undatedCurrentStock, renamePortioningStockLot, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, syncBulkProducts, portioningOrders, portioningBlendRemainder, validatePortioningBlends, portioningLabels, validatePortioningPrint, availableOrderProducts, wholesaleProductMatches, wholesaleLineQuantity, allocateFraccionado, validatePortioningStock, portioningStockFromLot, stockPortionWeight, updatePortioningStock, validateBlendComponentStock, updateBlendComponentStock, retainPortioningOrderStock, renameBlendComponentStockLot, generateRoasterStockOrder, roasterStockQuantities} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
@@ -26,6 +26,9 @@ let wholesaleLoad = 0;
 let wholesalePickerId = 0;
 let wholesaleBackupPending;
 const wholesaleSelected = new Set();
+const quickWholesaleSelected = new Set();
+const quickWholesaleDialog = $('#quick-wholesale-dialog');
+let quickWholesaleLoading = false, quickWholesaleResult = '';
 
 function notice(msg = '') {
   $('#notice').textContent = msg;
@@ -59,6 +62,16 @@ function save(message = 'Cambios guardados') {
       const {id, revision} = session;
       const result = await d1Request(session.closedAt ? `historial/${id}` : 'jornada', 'PUT', {id, revision, snapshot});
       session.revision = result.revision;
+      if (result.orderNumbers) {
+        const legacy = new Map(snapshot.orders.flatMap(({key, name}, index) => key ? [] : [[name, result.orderNumbers[`pedido-${index + 1}`]]]));
+        const numbered = orders.map(order => {
+          const number = order.key ? result.orderNumbers[order.key] : legacy.get(order.name);
+          return number && number !== order.number ? {...order, number} : order;
+        });
+        const changed = numbered.some((order, index) => order !== orders[index]);
+        orders = numbered;
+        if (changed && tab === 'pedidos') render();
+      }
       saveError = null;
       $('#saved').textContent = pendingSaves === 1 ? message : 'Guardando…';
       $('#storage-hint').textContent = 'Guardado en D1';
@@ -183,11 +196,20 @@ function printQuantity(quantity) {
   return quantity === null ? '' : preciseDecimal.format(quantity);
 }
 
+function linkedPrintOrder(ticket) {
+  if (!ticket.orderKey && ticket.name === 'Stock tostador') return undefined;
+  const matches = orders.filter(order => ticket.orderKey ? order.key === ticket.orderKey : order.name === ticket.name);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 function ordersForPrint() {
-  return orderPrint.map(({name, lines}) => ({
-    name,
-    lines: lines.map(line => ({...line, quantity: printQuantity(line.quantity)})),
-  }));
+  return orderPrint.map(ticket => {
+    const order = linkedPrintOrder(ticket);
+    return {
+      name: order ? orderTitle({...order, name: ticket.name}) : ticket.name,
+      lines: ticket.lines.map(line => ({...line, quantity: printQuantity(line.quantity)})),
+    };
+  });
 }
 
 function refreshToday() {
@@ -228,7 +250,7 @@ function printOrdersButton() {
 
 function orderRow(order, index) {
   return `<li><button type="button" class="order-row" data-view-order="${index}" aria-haspopup="dialog">
-    <span>${esc(order.name)}</span><strong>${orderKg.format(orderWeight(order))} kg</strong>
+    <span>${esc(orderTitle(order))}</span><strong>${orderKg.format(orderWeight(order))} kg</strong>
   </button></li>`;
 }
 
@@ -237,7 +259,7 @@ function wholesaleDate(date) {
 }
 
 function wholesaleMetadata({number, date, customer, status, type, notes}, includeIdentity = true) {
-  const fields = includeIdentity ? [['Pedido', number], ['Cliente', customer]] : [];
+  const fields = includeIdentity ? [['Pedido del portal', number], ['Cliente', customer]] : [];
   fields.push(['Fecha', wholesaleDate(date)], ['Estado', status], ['Tipo de pedido', type]);
   if (notes) fields.push(['Notas', notes]);
   return fields.map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('');
@@ -294,7 +316,7 @@ function wholesaleConfiguration(variants, catalog) {
   </table></div>`;
 }
 
-function wholesaleOrderRow(order, catalog, variants, imported, previous) {
+function wholesaleOrderRow(order, catalog, variants, lastImportedAt, compact) {
   const {id, number, date, time, customer, status, type, lines} = order;
   const needsMapping = !lines.length || lines.some(({variantId}) => !wholesaleLinkedProduct(variants.get(variantId), catalog));
   let invalidQuantity = false;
@@ -308,19 +330,35 @@ function wholesaleOrderRow(order, catalog, variants, imported, previous) {
     }
     return sum + quantity * (variant.unit === 'kg' ? 1 : variant.weightKg ?? 0);
   }, 0);
-  const selectable = !imported && !needsMapping && !invalidQuantity;
+  const selectable = !needsMapping && !invalidQuantity;
+  const importDate = lastImportedAt && wholesaleDate(lastImportedAt.includes('T') ? productionDate(new Date(lastImportedAt)) : lastImportedAt);
+  const selected = compact ? quickWholesaleSelected : wholesaleSelected;
+  const warning = needsMapping ? 'Sin vincular' : invalidQuantity ? 'Revisar cantidad' : '';
+  const action = needsMapping && lines.length ? 'Vincular' : 'Revisar pedido';
   return `<tr data-wholesale-row="${esc(id)}">
-    <td><input type="checkbox" data-wholesale-select="${esc(id)}" aria-label="Seleccionar ${esc(number)}"${wholesaleSelected.has(id) && selectable ? ' checked' : ''}${selectable ? '' : ' disabled'}></td>
-    <td><button type="button" class="text-button" data-wholesale-detail="${esc(id)}" aria-haspopup="dialog">${esc(number)}</button></td>
-    <td class="wholesale-time">${esc(wholesaleDate(date))}${time ? `<span>${esc(time)}</span>` : ''}</td>
+    <td><input type="checkbox" data-wholesale-select="${esc(id)}" aria-label="Seleccionar ${esc(number)}"${selected.has(id) && selectable ? ' checked' : ''}${selectable ? '' : ' disabled'}></td>
+    <td class="wholesale-time"><button type="button" class="text-button" data-wholesale-detail="${esc(id)}" aria-haspopup="dialog">${esc(number)}</button>${compact ? `<span>${esc(wholesaleDate(date))}</span>` : ''}</td>
+    ${compact ? '' : `<td class="wholesale-time">${esc(wholesaleDate(date))}${time ? `<span>${esc(time)}</span>` : ''}</td>`}
     <td class="wholesale-customer"><strong>${esc(customer)}</strong></td>
     <td class="wholesale-quantity">${orderKg.format(totalKg)} kg</td>
-    <td>${type === 'Emergencia' ? '<span class="wholesale-status is-urgent">Emergencia</span>' : esc(type)}</td>
-    <td><span class="wholesale-status">${esc(status)}</span></td>
-    <td>${imported ? '<span class="wholesale-status is-imported">Ya importado</span>' : needsMapping ? '<span class="wholesale-status needs-mapping">Sin vincular</span>'
-      : invalidQuantity ? '<span class="wholesale-status needs-mapping">Revisar cantidad</span>'
-      : previous ? 'Importado en otra jornada' : 'Listo'}</td>
+    ${compact ? '' : `<td>${type === 'Emergencia' ? '<span class="wholesale-status is-urgent">Emergencia</span>' : esc(type)}</td>
+    <td><span class="wholesale-status">${esc(status)}</span></td>`}
+    <td>${importDate ? `<span class="wholesale-status is-imported" title="Última importación">${esc(importDate)}</span>` : ''}
+      ${warning ? (compact ? `<button type="button" class="text-button" data-quick-wholesale-review="${esc(id)}" aria-haspopup="dialog" aria-label="${esc(`${action} ${number}`)}">${action}</button>`
+        : `<span class="wholesale-status needs-mapping">${warning}</span>`) : importDate ? '' : 'Listo'}</td>
   </tr>`;
+}
+
+function wholesaleOrdersTable(visibleOrders, compact = false) {
+  const catalog = availableOrderProducts(state);
+  const variants = new Map(wholesalePortal.variants.map(variant => [variant.id, variant]));
+  const {lastImportedAt = {}} = wholesalePortal;
+  return `<div class="table-wrap"><table class="wholesale-table wholesale-orders-table"${compact ? ' aria-label="Pedidos mayoristas pendientes"' : ''}>
+    <thead><tr><th scope="col"><span class="sr-only">Selección</span></th><th scope="col">Pedido</th>${compact ? '' : '<th scope="col">Fecha</th>'}
+      <th scope="col">Cliente</th><th scope="col">${compact ? 'Total' : 'Total a preparar'}</th>
+      ${compact ? '' : '<th scope="col">Tipo</th><th scope="col">Estado</th>'}<th scope="col">Importación</th></tr></thead>
+    <tbody>${visibleOrders.map(order => wholesaleOrderRow(order, catalog, variants, lastImportedAt[order.id], compact)).join('')}</tbody>
+  </table></div>`;
 }
 
 function wholesaleView() {
@@ -337,22 +375,12 @@ function wholesaleView() {
   } else if (!wholesalePortal) {
     content = '<p class="wholesale-empty" role="status">Cargando Portal Mayorista…</p>';
   } else {
-    const {source, variants, orders: externalOrders, imported, previous = []} = wholesalePortal;
-    const catalog = availableOrderProducts(state);
-    const variantsById = new Map(variants.map(variant => [variant.id, variant]));
-    const importedIds = new Set(imported);
-    for (const {wholesale} of orders) {
-      if (wholesale?.source === source) importedIds.add(wholesale.orderId);
-    }
+    const {variants, orders: externalOrders} = wholesalePortal;
     if (config) {
-      content = wholesaleConfiguration(variants, catalog);
+      content = wholesaleConfiguration(variants, availableOrderProducts(state));
     } else {
       const visibleOrders = wholesaleStatus ? externalOrders.filter(({status}) => status === wholesaleStatus) : externalOrders;
-      content = visibleOrders.length ? `<div class="table-wrap"><table class="wholesale-table wholesale-orders-table">
-        <thead><tr><th scope="col"><span class="sr-only">Selección</span></th><th scope="col">Pedido</th><th scope="col">Fecha</th>
-          <th scope="col">Cliente</th><th scope="col">Total a preparar</th><th scope="col">Tipo</th><th scope="col">Estado</th><th scope="col">Importación</th></tr></thead>
-        <tbody>${visibleOrders.map(order => wholesaleOrderRow(order, catalog, variantsById, importedIds.has(order.id), previous.includes(order.id))).join('')}</tbody>
-      </table></div>` : `<p class="wholesale-empty">${wholesaleStatus ? 'No hay pedidos con el estado seleccionado.'
+      content = visibleOrders.length ? wholesaleOrdersTable(visibleOrders) : `<p class="wholesale-empty">${wholesaleStatus ? 'No hay pedidos con el estado seleccionado.'
         : 'No hay pedidos de los últimos 30 días en el Portal Mayorista.'}</p>`;
     }
   }
@@ -383,14 +411,48 @@ function wholesaleView() {
   </section>`;
 }
 
-function refreshWholesaleSelection() {
-  const button = $('#import-wholesale');
+function refreshWholesaleSelection(quick = false) {
+  const {root, selected, button} = quick
+    ? {root: quickWholesaleDialog, selected: quickWholesaleSelected, button: $('#import-quick-wholesale')}
+    : {root: $('#content'), selected: wholesaleSelected, button: $('#import-wholesale')};
   if (!button) return;
-  const checked = [...$('#content').querySelectorAll('[data-wholesale-select]:checked')];
-  wholesaleSelected.clear();
-  checked.forEach(el => wholesaleSelected.add(el.dataset.wholesaleSelect));
+  const checked = [...root.querySelectorAll('[data-wholesale-select]:checked')];
+  selected.clear();
+  checked.forEach(el => selected.add(el.dataset.wholesaleSelect));
   button.disabled = !checked.length;
   button.textContent = checked.length ? `Importar seleccionados (${checked.length})` : 'Importar seleccionados';
+}
+
+function renderQuickWholesale() {
+  const body = $('#quick-wholesale-orders');
+  const refresh = $('#refresh-quick-wholesale');
+  refresh.disabled = quickWholesaleLoading;
+  refresh.textContent = quickWholesaleLoading ? 'Actualizando…' : 'Actualizar';
+  if (quickWholesaleLoading) {
+    body.innerHTML = '<p class="wholesale-empty" role="status">Cargando pedidos pendientes…</p>';
+    $('#import-quick-wholesale').disabled = true;
+  } else {
+    const pending = wholesalePortal?.orders.filter(({status}) => status === 'Pendiente') ?? [];
+    body.innerHTML = wholesaleError ? `<p class="wholesale-empty" role="alert">${esc(wholesaleError)}</p>`
+      : pending.length ? wholesaleOrdersTable(pending, true) : '<p class="wholesale-empty">No hay pedidos mayoristas pendientes.</p>';
+    refreshWholesaleSelection(true);
+  }
+  const result = $('#quick-wholesale-result');
+  result.textContent = quickWholesaleResult;
+  result.hidden = !quickWholesaleResult;
+}
+
+async function refreshQuickWholesale() {
+  if (quickWholesaleLoading || changingSession) return;
+  quickWholesaleLoading = true;
+  quickWholesaleResult = '';
+  renderQuickWholesale();
+  try {
+    await loadWholesalePortal();
+  } finally {
+    quickWholesaleLoading = false;
+    if (quickWholesaleDialog.open) renderQuickWholesale();
+  }
 }
 
 async function loadWholesalePortal() {
@@ -412,6 +474,7 @@ async function loadWholesalePortal() {
 async function changeWholesale(path, method, data) {
   if (changingSession) return;
   wholesaleLoad++;
+  const quick = quickWholesaleDialog.open;
   const detailId = orderDetail.open ? orderDetail.dataset.wholesaleOrder : undefined;
   const registryDialog = $('#wholesale-registry-dialog');
   const backupDialog = path === 'respaldo' ? $('#wholesale-backup-dialog') : null;
@@ -419,6 +482,7 @@ async function changeWholesale(path, method, data) {
   let errorMessage = '';
   changingSession = true;
   $('main').inert = true;
+  if (quick) quickWholesaleDialog.inert = true;
   if (detailId !== undefined) orderDetail.inert = true;
   if (linking) registryDialog.inert = true;
   if (backupDialog) backupDialog.inert = true;
@@ -432,9 +496,11 @@ async function changeWholesale(path, method, data) {
         wholesalePortal = result.portal;
         $('#saved').textContent = 'Pedidos mayoristas guardados';
       }
-      wholesaleSelected.clear();
+      (quick ? quickWholesaleSelected : wholesaleSelected).clear();
       const imported = result.count === 1 ? '1 pedido importado.' : `${result.count} pedidos importados.`;
-      wholesaleResult = [imported, ...result.skipped.map(({number, reason}) => `${number} · ${reason}`)].join(' ');
+      const message = [imported, ...result.skipped.map(({number, reason}) => `${number} · ${reason}`)].join(' ');
+      if (quick) quickWholesaleResult = message;
+      else wholesaleResult = message;
     } else if (backupDialog) {
       if (result.session) applySession(result.session);
       wholesalePortal = result.portal;
@@ -449,16 +515,19 @@ async function changeWholesale(path, method, data) {
     notice();
   } catch (err) {
     errorMessage = err.message;
-    if (!registryDialog.open && !backupDialog?.open) notice(errorMessage);
+    if (quick && path === 'importar') quickWholesaleResult = errorMessage;
+    else if (!registryDialog.open && !backupDialog?.open) notice(errorMessage);
   } finally {
     changingSession = false;
     $('main').inert = false;
+    quickWholesaleDialog.inert = false;
     orderDetail.inert = false;
     registryDialog.inert = false;
     if (backupDialog) backupDialog.inert = false;
     render();
+    if (quickWholesaleDialog.open) renderQuickWholesale();
     if (path === 'importar') {
-      $('#wholesale-result')?.focus({preventScroll: true});
+      $(quick ? '#quick-wholesale-result' : '#wholesale-result')?.focus({preventScroll: true});
     } else if (backupDialog?.open) {
       $('#wholesale-backup-error').textContent = errorMessage;
     } else if (registryDialog.open) {
@@ -606,6 +675,7 @@ function ordersView() {
         <div class="actions">
           <button id="load-order" type="button" aria-haspopup="dialog">Cargar pedido</button>
           ${updateStockButton()}
+          ${session.wholesaleEnabled && !session.closedAt ? '<button id="open-quick-wholesale" type="button" aria-haspopup="dialog">Importar mayoristas</button>' : ''}
         </div>
         <div class="actions">
           ${printOrdersButton()}
@@ -1274,7 +1344,9 @@ async function downloadPortioningPrint(button) {
   }
 }
 
-function orderPrintCard({name, lines}, index, date) {
+function orderPrintCard(ticket, index, date) {
+  const {name, lines} = ticket;
+  const number = linkedPrintOrder(ticket)?.number;
   const rows = lines.map(({name, quantity, unit}, line) => {
     const attrs = `data-print-order-index="${index}" data-print-order-line="${line}" autocomplete="off"`;
     return `<tr>
@@ -1284,8 +1356,9 @@ function orderPrintCard({name, lines}, index, date) {
       <td><button class="remove" type="button" data-remove-print-order-line="${line}" data-print-order-index="${index}" aria-label="Quitar ítem ${line + 1}">×</button></td>
     </tr>`;
   }).join('');
-  return `<article class="order-print-card" aria-label="Pedido ${index + 1} para imprimir">
+  return `<article class="order-print-card" aria-label="Pedido ${number ? `#${number}` : index + 1} para imprimir">
     <header class="order-print-card-head">
+      ${number ? `<strong class="order-print-number">#${number}</strong>` : ''}
       <textarea class="order-print-name" rows="1" maxlength="100" data-print-order-index="${index}" data-print-order-field="name"
         placeholder="Nombre del pedido" aria-label="Nombre del pedido ${index + 1}">${esc(name)}</textarea>
       <button class="clear-action" type="button" data-remove-print-order="${index}">Quitar pedido</button>
@@ -1332,7 +1405,7 @@ function orderGrid() {
   const products = gridProducts();
   const balances = orderBalances({...state, products});
   const restock = roasterStockQuantities(state);
-  const destinations = state.destinations.map(name => `<th scope="col">${esc(name)}</th>`).join('');
+  const destinations = orders.map(order => `<th scope="col">${esc(orderTitle(order))}</th>`).join('');
   const balanceRows = products.map((p, i) => `<tr>
     <th scope="row"><span title="${esc(p.name)}">${esc(p.name)}</span></th>
     <td>${fmt(p.stock)}</td>
@@ -1937,7 +2010,7 @@ function historyDetails({snapshot}) {
   const restock = planning.roasterStockOrder ?? generateRoasterStockOrder(planning);
   const restockQuantities = roasterStockQuantities(planning);
   const orderEntries = [{name: 'Stock tostador', ...restock}, ...archivedOrders].map(order => `<details>
-    <summary>${esc(order.name)} · ${orderKg.format(orderWeight(order))} kg${order.enabled === false ? ' · No se usa' : ''}</summary>
+    <summary>${esc(orderTitle(order))} · ${orderKg.format(orderWeight(order))} kg${order.enabled === false ? ' · No se usa' : ''}</summary>
     ${order.wholesale ? `<dl class="wholesale-metadata">${wholesaleMetadata(order.wholesale)}</dl>` : ''}
     <ul>${order.lines.map(line => `<li>${esc(line.name)} · ${orderLineQuantity(line)}</li>`).join('')}</ul>
   </details>`).join('');
@@ -2649,11 +2722,7 @@ function editPrintOrderCards(button) {
 }
 
 $('#content').addEventListener('click', async e => {
-  const row = e.target.closest('[data-wholesale-row]');
-  if (row && !e.target.closest('[data-wholesale-select]')) {
-    showWholesaleOrderDetail(row.dataset.wholesaleRow);
-    return;
-  }
+  if (handleWholesaleRowClick(e)) return;
   const b = e.target.closest('button');
   if (!b) return;
   if (b.hasAttribute('data-apply-stock-adjustment')) {
@@ -2680,10 +2749,7 @@ $('#content').addEventListener('click', async e => {
         render();
         $(`[data-wholesale-section="${wholesaleSection}"]`).focus();
       } else if (b.id === 'import-wholesale') {
-        const orderIds = [...wholesaleSelected];
-        const repeated = wholesalePortal.orders.filter(order => orderIds.includes(order.id) && wholesalePortal.previous?.includes(order.id));
-        if (repeated.length && !confirm(`Los pedidos ${repeated.map(order => order.number).join(', ')} ya se importaron en otra jornada. ¿Importarlos como pedidos nuevos?`)) return;
-        await changeWholesale('importar', 'POST', {orderIds, reimport: repeated.length > 0});
+        await changeWholesale('importar', 'POST', {orderIds: [...wholesaleSelected]});
       } else if (b.id === 'reload-wholesale') {
         await loadWholesalePortal();
       } else if (b.id === 'refresh-wholesale') {
@@ -2709,6 +2775,14 @@ $('#content').addEventListener('click', async e => {
       } else if (b.id === 'import-wholesale-bindings') {
         $('#wholesale-backup-file').click();
       }
+    } else if (b.id === 'open-quick-wholesale') {
+      if (changingSession) return;
+      quickWholesaleSelected.clear();
+      quickWholesaleResult = '';
+      quickWholesaleDialog.showModal();
+      if (quickWholesaleLoading) renderQuickWholesale();
+      else void refreshQuickWholesale();
+      $('#close-quick-wholesale').focus();
     } else if (configTabs.includes(tab)) {
       if (b.id === 'save-config') saveConfig();
       else if (b.id === 'export-catalog') exportProductCatalog();
@@ -2846,7 +2920,7 @@ function showOrderDetail(index) {
   const lines = order.lines.map(line => ({name: line.name, amount: orderLineQuantity(line)}));
   delete orderDetail.dataset.wholesaleOrder;
   renderOrderDetail({
-    name: order.name,
+    name: orderTitle(order),
     lines,
     metadata: order.wholesale ? wholesaleMetadata(order.wholesale) : '',
     editable: true,
@@ -2873,9 +2947,42 @@ function showWholesaleOrderDetail(id) {
   orderDetail.dataset.wholesaleOrder = id;
   renderOrderDetail({name: `${order.number} · ${order.customer}`, metadata: wholesaleMetadata(order, false), lines});
   if (!orderDetail.open) {
-    $(`[data-wholesale-detail="${CSS.escape(id)}"]`)?.focus({preventScroll: true});
+    wholesaleDetailButton(id)?.focus({preventScroll: true});
     orderDetail.showModal();
   }
+}
+
+function wholesaleDetailButton(id) {
+  const scope = quickWholesaleDialog.open ? quickWholesaleDialog : $('#content');
+  return scope.querySelector(`[data-wholesale-detail="${CSS.escape(id)}"]`);
+}
+
+$('#refresh-quick-wholesale').onclick = () => void refreshQuickWholesale();
+$('#import-quick-wholesale').onclick = () => {
+  if (quickWholesaleSelected.size) void changeWholesale('importar', 'POST', {orderIds: [...quickWholesaleSelected]});
+};
+$('#close-quick-wholesale').onclick = () => { if (!changingSession) quickWholesaleDialog.close(); };
+quickWholesaleDialog.addEventListener('cancel', e => {
+  if (changingSession) e.preventDefault();
+});
+quickWholesaleDialog.addEventListener('close', () => $('#open-quick-wholesale')?.focus({preventScroll: true}));
+quickWholesaleDialog.addEventListener('change', e => {
+  if (e.target.matches('[data-wholesale-select]')) refreshWholesaleSelection(true);
+});
+quickWholesaleDialog.addEventListener('click', handleWholesaleRowClick);
+
+function handleWholesaleRowClick(e) {
+  const row = e.target.closest('[data-wholesale-row]');
+  if (!row) return false;
+  if (e.target.closest('[data-wholesale-select]')) return true;
+  const checkbox = row.querySelector('[data-wholesale-select]');
+  if (checkbox.disabled || e.target.closest('[data-wholesale-detail], [data-quick-wholesale-review]')) {
+    showWholesaleOrderDetail(row.dataset.wholesaleRow);
+  } else {
+    checkbox.focus({preventScroll: true});
+    checkbox.click();
+  }
+  return true;
 }
 
 orderDetail.addEventListener('click', e => {
@@ -2884,8 +2991,8 @@ orderDetail.addEventListener('click', e => {
 });
 orderDetail.addEventListener('close', () => {
   const id = orderDetail.dataset.wholesaleOrder;
-  if (tab === 'wholesale' && id !== undefined && !orderDetail.open) {
-    $(`[data-wholesale-detail="${CSS.escape(id)}"]`)?.focus({preventScroll: true});
+  if ((tab === 'wholesale' || quickWholesaleDialog.open) && id !== undefined && !orderDetail.open) {
+    (wholesaleDetailButton(id) ?? (quickWholesaleDialog.open ? $('#close-quick-wholesale') : null))?.focus({preventScroll: true});
   }
 });
 $('#close-order-detail').onclick = () => orderDetail.close();

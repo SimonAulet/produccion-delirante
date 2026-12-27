@@ -99,6 +99,18 @@
     </div>
   </form>
 </dialog>
+<dialog id="quick-wholesale-dialog" aria-labelledby="quick-wholesale-title">
+  <header class="quick-wholesale-header">
+    <h2 id="quick-wholesale-title">Importar mayoristas</h2>
+    <button type="button" id="refresh-quick-wholesale">Actualizar</button>
+  </header>
+  <div id="quick-wholesale-orders"></div>
+  <p id="quick-wholesale-result" role="status" tabindex="-1" hidden></p>
+  <div class="actions">
+    <button type="button" id="close-quick-wholesale">Cerrar</button>
+    <button type="button" id="import-quick-wholesale" class="primary" disabled>Importar seleccionados</button>
+  </div>
+</dialog>
 <dialog id="order-detail-dialog" aria-labelledby="order-detail-title">
   <h2 id="order-detail-title"></h2>
   <dl id="order-detail-wholesale" class="wholesale-metadata" hidden></dl>

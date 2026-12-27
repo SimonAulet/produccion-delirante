@@ -3,7 +3,7 @@ import {allocateFraccionado, availableOrderProducts, productionDate, rebuildOrde
 import {readWholesaleFeed} from './portal-mayorista.mjs';
 
 import {
-  applyLotCorrections, convertLegacySessions, latestSession, loadSession, normalizeSession, productionStatements, sessionFields, storedSnapshot,
+  applyLotCorrections, convertLegacySessions, latestSession, loadSession, normalizeSession, orderNumbers, productionStatements, sessionFields, storedSnapshot,
 } from './production-db.mjs';
 
 const json = (body, status = 200) => Response.json(body, {status, headers: {'Cache-Control': 'no-store'}});
@@ -122,20 +122,21 @@ async function updateSession(request, db, date, reset, archivedId) {
     const current = normalizeSession(await applyLotCorrections(db, data.snapshot, row.date));
     const {snapshot} = await loadSession(db, row);
     const updated = await saveSession(db, row, current, snapshot);
-    return updated ? json({revision: updated.revision}) : conflict();
+    return updated ? json({revision: updated.revision, orderNumbers: await orderNumbers(db, row.id)}) : conflict();
   } catch (err) {
     if (!err.message.startsWith('D1_')) return json({error: err.message}, 400);
     throw err;
   }
 }
 
-async function wholesaleRecords(db, {source, variants}, day) {
+async function wholesaleRecords(db, {source, variants}) {
   const [config, ledger] = await db.batch([
     db.prepare('SELECT vinculos, registro, revision FROM portal_mayorista_configuracion WHERE fuente = ?').bind(source),
-    db.prepare(`SELECT pedido_externo AS id, max(jornada_id = ?) AS actual FROM (
-      SELECT pedido_externo, jornada_id FROM importaciones_pedido WHERE fuente = ?
-      UNION ALL SELECT pedido_externo, jornada_id FROM portal_mayorista_importaciones WHERE fuente = ?
-    ) GROUP BY pedido_externo`).bind(day, source, source),
+    db.prepare(`SELECT pedido_externo AS id, max(importado_en) AS latest FROM (
+      SELECT pedido_externo, importado_en FROM importaciones_pedido WHERE fuente = ?
+      UNION ALL SELECT i.pedido_externo, j.fecha FROM portal_mayorista_importaciones i
+        JOIN jornadas j ON j.id = i.jornada_id WHERE i.fuente = ?
+    ) GROUP BY pedido_externo`).bind(source, source),
   ]);
   const row = config.results[0];
   const bindings = Object.assign(Object.create(null), row ? JSON.parse(row.vinculos) : {});
@@ -148,8 +149,7 @@ async function wholesaleRecords(db, {source, variants}, day) {
   return {
     bindings,
     revision: row?.revision ?? 0,
-    imported: ledger.results.filter(({actual}) => actual).map(({id}) => id),
-    previous: ledger.results.filter(({actual}) => !actual).map(({id}) => id),
+    lastImportedAt: Object.fromEntries(ledger.results.map(({id, latest}) => [id, latest])),
   };
 }
 
@@ -224,8 +224,7 @@ function wholesaleOverview(feed, records, planning) {
     variants: variants.map(({bindingId, aliases, ...variant}) => ({...variant, registered: true})),
     mappings: Object.fromEntries([...products].map(([id, product]) => [id, product?.id ?? null])),
     configurationRevision: records.revision,
-    imported: records.imported,
-    previous: records.previous,
+    lastImportedAt: records.lastImportedAt,
   };
 }
 
@@ -328,29 +327,19 @@ function restoreWholesaleBindings({entries, missing}, source, decisions, lastPro
   return {bindings, products: [...created.values()], discarded};
 }
 
-async function importWholesale(db, active, feed, records, current, orderIds, reimport) {
+async function importWholesale(db, active, feed, records, current, orderIds) {
   if (!Array.isArray(orderIds) || orderIds.length === 0 || orderIds.length > 100 ||
     orderIds.some(id => typeof id !== 'string' || !feed.orders.some(order => order.id === id))) {
     return json({error: 'Seleccioná pedidos válidos del Portal Mayorista.'}, 400);
-  }
-  if (!reimport && orderIds.some(id => records.previous.includes(id))) {
-    return json({error: 'Confirmá la reimportación de los pedidos de otras jornadas.'}, 409);
   }
   const {planning, orders} = current;
   const variants = wholesaleVariants(feed, records.bindings);
   const variantsById = new Map(variants.map(variant => [variant.id, variant]));
   const products = wholesaleProducts(feed, variants, records.bindings, planning);
-  const already = new Set(records.imported);
-  for (const {wholesale} of orders) {
-    if (wholesale?.source === feed.source) already.add(wholesale.orderId);
-  }
-  const imported = [], skipped = [], nextOrders = [...orders];
+  let count = 0;
+  const skipped = [], nextOrders = [...orders];
   for (const id of new Set(orderIds)) {
     const {number, date, customer, status, type, notes, lines} = feed.orders.find(order => order.id === id);
-    if (already.has(id)) {
-      skipped.push({number, reason: 'Ya importado.'});
-      continue;
-    }
     if (!lines.length || lines.some(({variantId}) => !products.get(variantId))) {
       skipped.push({number, reason: 'Tiene productos sin vincular.'});
       continue;
@@ -366,27 +355,27 @@ async function importWholesale(db, active, feed, records, current, orderIds, rei
     }
     const order = {
       key: crypto.randomUUID(),
-      name: `${number} · ${customer}`.slice(0, 100),
+      name: customer.slice(0, 100),
       wholesale: {source: feed.source, orderId: id, number, date, customer, status, type, ...(notes ? {notes} : {})},
       lines: localLines,
     };
     try {
       nextOrders.push(validateOrders([...nextOrders, order], planning).at(-1));
-      imported.push(id);
+      count++;
     } catch (err) {
       skipped.push({number, reason: err.message});
     }
   }
-  if (!imported.length) return json({count: 0, skipped});
+  if (!count) return json({count, skipped});
 
   const next = {...current, planning: rebuildOrderGrid(planning, nextOrders), orders: nextOrders,
     orderPrint: suggestOrderPrint(planning, nextOrders), roastPlanStale: true};
   const row = await saveSession(db, active, next, planning, {name: feed.source, revision: records.revision});
   if (!row) return conflict();
   return json({
-    count: imported.length, skipped,
+    count, skipped,
     session: {...await presentSession(db, row), wholesaleEnabled: true},
-    portal: wholesaleOverview(feed, {...records, imported: [...records.imported, ...imported]}, planning),
+    portal: wholesaleOverview(feed, await wholesaleRecords(db, feed), planning),
   });
 }
 
@@ -410,12 +399,12 @@ async function handleWholesale(request, db, date, mode, pathname, env) {
   const active = overview ? await currentSession(db, date) : await latestSession(db);
   if (active?.date !== date) return conflict();
   const current = normalizeSession((await loadSession(db, active)).snapshot);
-  const records = await wholesaleRecords(db, feed, active.id);
+  const records = await wholesaleRecords(db, feed);
   if (overview) return json(wholesaleOverview(feed, records, current.planning));
   if (exporting) return json(wholesaleBackup(feed, records, current.planning));
   const data = await readRequest(request);
   if (data?.id !== active.id || data.revision !== active.revision) return conflict();
-  if (importing) return importWholesale(db, active, feed, records, current, data.orderIds, data.reimport === true);
+  if (importing) return importWholesale(db, active, feed, records, current, data.orderIds);
   if (reviewing || restoring) {
     if (data.configurationRevision !== records.revision) {
       return json({error: 'La configuración cambió. Volvé a abrir el Portal Mayorista antes de importar.'}, 409);

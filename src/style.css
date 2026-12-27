@@ -130,7 +130,7 @@ html { scroll-padding-top: 120px; }
   vertical-align: middle;
   cursor: pointer;
 }
-.wholesale-orders-table input[type="checkbox"]:disabled { cursor: default; }
+.wholesale-orders-table input[type="checkbox"]:disabled { pointer-events: none; }
 .wholesale-status {
   display: inline-block;
   border-radius: 5px;
@@ -172,6 +172,13 @@ html { scroll-padding-top: 120px; }
 #create-wholesale-registry-product { margin-top: 8px; }
 .wholesale-empty { margin: 0; padding: 40px 18px; text-align: center; color: #52677a; }
 .wholesale-empty p { margin-top: 0; }
+#quick-wholesale-dialog { width: 700px; max-height: calc(100dvh - 24px); }
+.quick-wholesale-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.quick-wholesale-header h2 { margin: 0; }
+#quick-wholesale-orders { max-height: min(440px, 52dvh); overflow: auto; }
+#quick-wholesale-orders .table-wrap { overflow: visible; }
+#quick-wholesale-orders thead th { position: sticky; top: 0; z-index: 2; }
+#quick-wholesale-result { margin: 14px 0 0; color: #33516a; font-size: .875rem; }
 .wholesale-metadata { margin: 14px 0; font-size: .875rem; }
 .wholesale-metadata div { display: grid; grid-template-columns: 7em 1fr; gap: 8px; padding: 4px 0; }
 .wholesale-metadata dt { color: #52677a; }
@@ -494,6 +501,7 @@ button.order-row::after {
   margin-bottom: 8px;
 }
 .order-print-card-head button { flex-shrink: 0; padding: 6px 8px; font-size: .8125rem; }
+.order-print-number { align-self: center; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .order-print-card textarea,
 .order-print-table input {
   display: block;
