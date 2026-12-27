@@ -1,5 +1,5 @@
 import initialData from './seed.json' with {type: 'json'};
-import {allocateFraccionado, availableOrderProducts, productionDate, rebuildOrderGrid, startProduction, suggestOrderPrint, validateOrders, wholesaleLineQuantity, wholesaleProductMatches} from './model.mjs';
+import {allocateFraccionado, availableOrderProducts, productionDate, rebuildOrderGrid, startProduction, suggestOrderPrint, validate, validateOrders, wholesaleLineQuantity, wholesaleProductMatches} from './model.mjs';
 import {readWholesaleFeed} from './portal-mayorista.mjs';
 
 import {
@@ -92,16 +92,17 @@ async function readRequest(request) {
   }
 }
 
-async function saveSession(db, row, current, original, source) {
+async function saveSession(db, row, current, original, source, afterUpdate = []) {
   const scope = row.closedAt ? 'cierre IS NOT NULL' : 'cierre IS NULL AND id = (SELECT max(id) FROM jornadas)';
   const sourceGuard = source ? 'AND coalesce((SELECT revision FROM portal_mayorista_configuracion WHERE fuente = ?), 0) = ?' : '';
   const condition = `id = ? AND revision = ? AND ${scope} ${sourceGuard}`;
   const params = [row.id, row.revision, ...(source ? [source.name, source.revision] : [])];
   const guard = `EXISTS (SELECT 1 FROM jornadas WHERE ${condition})`;
   const statements = await productionStatements(db, row, current, {guard, params, original, updateConfig: !row.closedAt});
-  const result = await db.batch([...statements, db.prepare(`UPDATE jornadas SET planificacion = ?, revision = revision + 1
-    WHERE ${condition} RETURNING ${sessionFields}`).bind(storedSnapshot(current), ...params)]);
-  return result.at(-1).results[0];
+  const update = db.prepare(`UPDATE jornadas SET planificacion = ?, revision = revision + 1
+    WHERE ${condition} RETURNING ${sessionFields}`).bind(storedSnapshot(current), ...params);
+  const result = await db.batch([...statements, update, ...afterUpdate]);
+  return result[statements.length].results[0];
 }
 
 async function updateSession(request, db, date, reset, archivedId) {
@@ -128,7 +129,7 @@ async function updateSession(request, db, date, reset, archivedId) {
   }
 }
 
-async function wholesaleRecords(db, source, day) {
+async function wholesaleRecords(db, {source, variants}, day) {
   const [config, ledger] = await db.batch([
     db.prepare('SELECT vinculos, registro, revision FROM portal_mayorista_configuracion WHERE fuente = ?').bind(source),
     db.prepare(`SELECT pedido_externo AS id, max(jornada_id = ?) AS actual FROM (
@@ -137,9 +138,15 @@ async function wholesaleRecords(db, source, day) {
     ) GROUP BY pedido_externo`).bind(day, source, source),
   ]);
   const row = config.results[0];
+  const bindings = Object.assign(Object.create(null), row ? JSON.parse(row.vinculos) : {});
+  const registry = row ? JSON.parse(row.registro) : {};
+  const current = new Map(variants.map(variant => [variant.id, variant]));
+  for (const [id, binding] of Object.entries(bindings)) {
+    const variant = current.get(id) ?? (Object.hasOwn(registry, id) ? registry[id] : null);
+    if (variant && !binding.variant && binding.productId !== null) binding.variant = wholesaleVariantDetails(variant);
+  }
   return {
-    bindings: row ? JSON.parse(row.vinculos) : {},
-    registry: row ? JSON.parse(row.registro) : {},
+    bindings,
     revision: row?.revision ?? 0,
     imported: ledger.results.filter(({actual}) => actual).map(({id}) => id),
     previous: ledger.results.filter(({actual}) => !actual).map(({id}) => id),
@@ -150,52 +157,175 @@ function wholesaleProductSignature({kind, ingredientId, weight, name}) {
   return JSON.stringify([kind, ingredientId ?? name, weight ?? null]);
 }
 
+const wholesaleNameKey = value => (value ?? '').trim().toLocaleLowerCase('es-AR');
+
 function sameWholesaleVariant(a, b) {
-  const key = value => value.trim().toLocaleLowerCase('es-AR');
-  return key(a.product) === key(b.product) && key(a.presentation) === key(b.presentation);
+  return wholesaleNameKey(a.product) === wholesaleNameKey(b.product) && wholesaleNameKey(a.presentation) === wholesaleNameKey(b.presentation);
 }
 
-function wholesaleVariants(feed, registry) {
-  const manual = Object.values(registry).filter(Boolean);
-  const variants = feed.variants.map(variant => ({
-    ...variant, registered: registry[variant.id] !== null,
-    registryId: manual.find(entry => sameWholesaleVariant(entry, variant))?.id ?? variant.id,
-  }));
-  return [...variants, ...manual.filter(entry => !variants.some(variant => variant.registryId === entry.id))
-    .map(entry => ({...entry, registered: true, registryId: entry.id}))];
+function wholesaleVariantDetails({product, presentation, unit, weightKg}) {
+  return {product, presentation: presentation ?? '', unit: unit ?? undefined, weightKg: weightKg ?? undefined};
 }
 
-async function writeWholesaleRegistry(db, source, records) {
-  const {bindings, registry, revision} = records;
-  return db.prepare(`INSERT INTO portal_mayorista_configuracion (fuente, vinculos, registro)
-    SELECT ?, ?, ? WHERE COALESCE((SELECT revision FROM portal_mayorista_configuracion WHERE fuente = ?), 0) = ?
-    ON CONFLICT (fuente) DO UPDATE SET vinculos = excluded.vinculos, registro = excluded.registro, revision = revision + 1
-    RETURNING revision`).bind(source, JSON.stringify(bindings), JSON.stringify(registry), source, revision).first();
+function wholesaleVariants(feed, bindings) {
+  const currentIds = new Set(feed.variants.map(({id}) => id));
+  const saved = Object.entries(bindings).filter(([id, binding]) => !currentIds.has(id) &&
+    (Number.isSafeInteger(binding.productId) || binding.exampleProductName));
+  const visibleBindings = new Set();
+  const variants = feed.variants.map(variant => {
+    const {id} = variant;
+    const aliases = saved.filter(([, binding]) => binding.variant && sameWholesaleVariant(binding.variant, variant))
+      .map(([alias]) => alias);
+    for (const alias of aliases) visibleBindings.add(alias);
+    const bindingId = Object.hasOwn(bindings, id) ? id : aliases[0] ?? id;
+    return {...variant, bindingId, aliases};
+  });
+  for (const [id, binding] of saved) {
+    if (!visibleBindings.has(id)) variants.push({product: id, presentation: '', ...binding.variant, id, bindingId: id, aliases: []});
+  }
+  return variants;
+}
+
+function wholesaleBindingsStatement(db, source, {bindings, revision}, active, afterSessionUpdate = false) {
+  const updateGuard = afterSessionUpdate ? 'AND changes() = 1' : '';
+  return db.prepare(`INSERT INTO portal_mayorista_configuracion (fuente, vinculos)
+    SELECT ?, ? WHERE COALESCE((SELECT revision FROM portal_mayorista_configuracion WHERE fuente = ?), 0) = ?
+      AND EXISTS (SELECT 1 FROM jornadas WHERE id = ? AND revision = ? AND cierre IS NULL
+        AND id = (SELECT max(id) FROM jornadas)) ${updateGuard}
+    ON CONFLICT (fuente) DO UPDATE SET vinculos = excluded.vinculos, revision = revision + 1
+    RETURNING revision`).bind(source, JSON.stringify(bindings), source, revision, active.id, active.revision + Number(afterSessionUpdate));
+}
+
+async function saveWholesaleBindings(db, feed, records, planning, active, summary) {
+  const updated = await wholesaleBindingsStatement(db, feed.source, records, active).first();
+  if (!updated) return json({error: 'La configuración o la jornada cambió. Volvé a abrir el Portal Mayorista e intentá de nuevo.'}, 409);
+  const portal = wholesaleOverview(feed, {...records, revision: updated.revision}, planning);
+  return json(summary ? {...summary, portal} : portal);
 }
 
 function wholesaleProducts(feed, variants, bindings, planning) {
   const catalog = availableOrderProducts(planning);
   return new Map(variants.map(variant => {
-    const binding = bindings[variant.id] ?? bindings[variant.registryId];
+    const binding = bindings[variant.bindingId];
     const defaultDemo = !binding && feed.source === 'portal-mayorista-muestra' && variant.id === 'blend-casa-3kg';
     const exampleName = defaultDemo ? 'Blend Delirante 3 kg' : binding?.exampleProductName;
     const product = catalog.find(item => exampleName
       ? item.name === exampleName
       : item.id === binding?.productId && wholesaleProductSignature(item) === binding.signature);
-    return [variant.id, variant.registered && wholesaleProductMatches(variant, product) ? product : null];
+    return [variant.id, wholesaleProductMatches(variant, product) ? product : null];
   }));
 }
 
 function wholesaleOverview(feed, records, planning) {
-  const variants = wholesaleVariants(feed, records.registry);
+  const variants = wholesaleVariants(feed, records.bindings);
   const products = wholesaleProducts(feed, variants, records.bindings, planning);
   return {
     ...feed,
-    variants,
+    variants: variants.map(({bindingId, aliases, ...variant}) => ({...variant, registered: true})),
     mappings: Object.fromEntries([...products].map(([id, product]) => [id, product?.id ?? null])),
+    configurationRevision: records.revision,
     imported: records.imported,
     previous: records.previous,
   };
+}
+
+const wholesaleBackupProduct = ({name, kind, ingredientId, weight}, ingredientNames) =>
+  ({name, kind, ingredient: ingredientNames.get(ingredientId), weight});
+
+function wholesaleBackup(feed, records, planning) {
+  const variants = wholesaleVariants(feed, records.bindings);
+  const products = wholesaleProducts(feed, variants, records.bindings, planning);
+  const ingredientNames = new Map(planning.products.map(({id, name}) => [id, name]));
+  const bindings = variants.flatMap(variant => {
+    const product = products.get(variant.id);
+    return product ? [{variant: {id: variant.id, ...wholesaleVariantDetails(variant)},
+      product: wholesaleBackupProduct(product, ingredientNames)}] : [];
+  });
+  return {type: 'portal-mayorista-vinculos', version: 1, source: feed.source, bindings};
+}
+
+function planWholesaleRestore(backup, feed, planning) {
+  if (backup?.type !== 'portal-mayorista-vinculos' || backup.version !== 1 ||
+    typeof backup.source !== 'string' || !backup.source.trim() || !Array.isArray(backup.bindings)) {
+    throw new Error('Elegí un archivo de vínculos exportado desde el Portal Mayorista.');
+  }
+  const productKey = ({name, kind, ingredient, weight}) =>
+    JSON.stringify([wholesaleNameKey(name), kind, wholesaleNameKey(ingredient), weight ?? null]);
+  const ingredientNames = new Map(planning.products.map(({id, name}) => [id, name]));
+  const ingredients = new Map(planning.products.map(({id, name}) => [wholesaleNameKey(name), id]));
+  const catalog = new Map(availableOrderProducts(planning).map(product => [productKey(wholesaleBackupProduct(product, ingredientNames)), product]));
+  const catalogNames = new Set(planning.orderProducts.map(({name}) => wholesaleNameKey(name)));
+  const portal = new Map(feed.variants.map(variant => [variant.id, variant]));
+  const entries = [];
+  const missing = new Map();
+  const seen = new Set();
+  const seenDestinations = new Set();
+  const sameSource = backup.source === feed.source;
+  for (const entry of backup.bindings) {
+    const {variant, product} = entry ?? {};
+    if (typeof variant?.id !== 'string' || !variant.id.trim() || typeof variant.product !== 'string' || !variant.product.trim() ||
+      typeof variant.presentation !== 'string' || (variant.unit !== undefined && typeof variant.unit !== 'string') ||
+      (variant.weightKg !== undefined && (!Number.isFinite(variant.weightKg) || variant.weightKg < 0)) ||
+      typeof product?.name !== 'string' || !product.name.trim() || !['bulk', 'package', 'other'].includes(product.kind) ||
+      (product.kind !== 'other' && (typeof product.ingredient !== 'string' || !product.ingredient.trim())) ||
+      (product.kind === 'package' && (!Number.isFinite(product.weight) || product.weight <= 0))) {
+      throw new Error('El respaldo contiene un vínculo inválido.');
+    }
+    if (seen.has(variant.id)) throw new Error('El respaldo contiene vínculos repetidos.');
+    seen.add(variant.id);
+    let current = sameSource ? portal.get(variant.id) : undefined;
+    if (!current) {
+      const matches = feed.variants.filter(candidate => sameWholesaleVariant(candidate, variant));
+      if (matches.length > 1) throw new Error(`Hay más de una presentación del portal para «${variant.product} · ${variant.presentation}».`);
+      [current] = matches;
+    }
+    const details = current ?? variant;
+    const id = current?.id ?? (sameSource ? variant.id : `manual-${crypto.randomUUID()}`);
+    if (seenDestinations.has(id)) throw new Error('Hay más de un vínculo para la misma presentación del portal.');
+    seenDestinations.add(id);
+    const key = productKey(product);
+    const local = catalog.get(key);
+    const variantDetails = wholesaleVariantDetails(details);
+    if (wholesaleProductMatches(details, local)) {
+      entries.push({id, variant: variantDetails, local});
+      continue;
+    }
+    const candidate = {name: product.name.trim(), kind: product.kind};
+    if (candidate.kind === 'package') Object.assign(candidate, {ingredientId: ingredients.get(wholesaleNameKey(product.ingredient)), weight: product.weight});
+    let reason = '';
+    if (local) reason = 'El producto interno existe, pero su unidad es incompatible.';
+    else if (catalogNames.has(wholesaleNameKey(product.name))) reason = 'Ese nombre ya se usa en un producto interno con otra configuración.';
+    else if (candidate.kind === 'bulk') reason = 'El café granel se habilita en Configuración → Productos.';
+    else if (candidate.kind === 'package' && candidate.ingredientId === undefined) reason = `Falta el café o blend «${product.ingredient}».`;
+    else if (candidate.name.length > 100 || /[\r\n]/.test(candidate.name) || !wholesaleProductMatches(details, candidate)) {
+      reason = 'El producto del respaldo no se puede crear con estos datos.';
+    }
+    const missingKey = JSON.stringify([key, reason]);
+    if (!missing.has(missingKey)) missing.set(missingKey, {key: missingKey, product, candidate, reason, count: 0});
+    missing.get(missingKey).count++;
+    entries.push({id, variant: variantDetails, missingKey});
+  }
+  return {entries, missing};
+}
+
+function restoreWholesaleBindings({entries, missing}, source, decisions, lastProductId) {
+  const bindings = Object.create(null);
+  const created = new Map();
+  let discarded = 0;
+  for (const {key, candidate, reason} of missing.values()) {
+    const action = decisions?.[key];
+    if (action === 'create' && !reason) created.set(key, {...candidate, id: ++lastProductId});
+    else if (action !== 'discard') throw new Error('Elegí qué hacer con cada producto interno sin coincidencia.');
+  }
+  for (const {id, variant, local, missingKey} of entries) {
+    const product = local ?? created.get(missingKey);
+    if (product) bindings[id] = {productId: product.id, signature: wholesaleProductSignature(product), variant};
+    else discarded++;
+  }
+  if (source === 'portal-mayorista-muestra' && !Object.hasOwn(bindings, 'blend-casa-3kg')) {
+    bindings['blend-casa-3kg'] = {productId: null};
+  }
+  return {bindings, products: [...created.values()], discarded};
 }
 
 async function importWholesale(db, active, feed, records, current, orderIds, reimport) {
@@ -207,7 +337,7 @@ async function importWholesale(db, active, feed, records, current, orderIds, rei
     return json({error: 'Confirmá la reimportación de los pedidos de otras jornadas.'}, 409);
   }
   const {planning, orders} = current;
-  const variants = wholesaleVariants(feed, records.registry);
+  const variants = wholesaleVariants(feed, records.bindings);
   const variantsById = new Map(variants.map(variant => [variant.id, variant]));
   const products = wholesaleProducts(feed, variants, records.bindings, planning);
   const already = new Set(records.imported);
@@ -266,7 +396,13 @@ async function handleWholesale(request, db, date, mode, pathname, env) {
   const importing = pathname === '/api/portal-mayorista/importar' && request.method === 'POST';
   const adding = pathname === '/api/portal-mayorista/registro' && request.method === 'POST';
   const removing = pathname === '/api/portal-mayorista/registro' && request.method === 'DELETE';
-  if (!overview && !link && !importing && !adding && !removing) return json({error: 'Acción no disponible.'}, 404);
+  const backupPath = pathname === '/api/portal-mayorista/respaldo';
+  const exporting = backupPath && request.method === 'GET';
+  const reviewing = backupPath && request.method === 'POST';
+  const restoring = backupPath && request.method === 'PUT';
+  if (!overview && !link && !importing && !adding && !removing && !exporting && !reviewing && !restoring) {
+    return json({error: 'Acción no disponible.'}, 404);
+  }
   const localCopy = mode === 'demo'
     ? await db.prepare('SELECT datos FROM portal_mayorista_copia WHERE id = 1').first('datos')
     : null;
@@ -274,46 +410,68 @@ async function handleWholesale(request, db, date, mode, pathname, env) {
   const active = overview ? await currentSession(db, date) : await latestSession(db);
   if (active?.date !== date) return conflict();
   const current = normalizeSession((await loadSession(db, active)).snapshot);
-  const records = await wholesaleRecords(db, feed.source, active.id);
+  const records = await wholesaleRecords(db, feed, active.id);
   if (overview) return json(wholesaleOverview(feed, records, current.planning));
+  if (exporting) return json(wholesaleBackup(feed, records, current.planning));
   const data = await readRequest(request);
   if (data?.id !== active.id || data.revision !== active.revision) return conflict();
   if (importing) return importWholesale(db, active, feed, records, current, data.orderIds, data.reimport === true);
-  const variants = wholesaleVariants(feed, records.registry);
-  const variant = variants.find(({id}) => id === data.variantId);
-  if (link) {
-    const product = availableOrderProducts(current.planning).find(({id}) => id === data.productId);
-    if (!variant || (data.productId !== null && !wholesaleProductMatches(variant, product))) {
-      return json({error: 'Elegí un producto del catálogo compatible con la unidad del portal.'}, 400);
+  if (reviewing || restoring) {
+    if (data.configurationRevision !== records.revision) {
+      return json({error: 'La configuración cambió. Volvé a abrir el Portal Mayorista antes de importar.'}, 409);
     }
-    if (records.registry[variant.id] === null) delete records.registry[variant.id];
-    delete records.bindings[variant.id];
-    records.bindings[variant.registryId] = product ? {productId: product.id, signature: wholesaleProductSignature(product)} : {productId: null};
-  } else if (adding) {
+    let result, planning;
+    try {
+      const plan = planWholesaleRestore(data.backup, feed, current.planning);
+      if (reviewing) return json({count: plan.entries.length,
+        missing: [...plan.missing.values()].map(({key, product, reason, count}) => ({key, product, reason, count}))});
+      const {max} = await db.prepare('SELECT coalesce(max(id), 0) AS max FROM productos').first();
+      result = restoreWholesaleBindings(plan, feed.source, data.decisions, max);
+      if (result.products.length) planning = validate({...current.planning, orderProducts: [...current.planning.orderProducts, ...result.products]});
+    } catch (err) {
+      return json({error: err.message}, 400);
+    }
+    records.bindings = result.bindings;
+    const summary = {created: result.products.length, discarded: result.discarded};
+    if (!planning) return saveWholesaleBindings(db, feed, records, current.planning, active, summary);
+    // The catalog and its links commit in the same D1 batch. The last write runs only after the session update.
+    const bindingUpdate = wholesaleBindingsStatement(db, feed.source, records, active, true);
+    const row = await saveSession(db, active, {...current, planning}, current.planning,
+      {name: feed.source, revision: records.revision}, [bindingUpdate]);
+    if (!row) return conflict();
+    const portal = wholesaleOverview(feed, {...records, revision: records.revision + 1}, planning);
+    return json({...summary, portal, session: {...await presentSession(db, row), wholesaleEnabled: true}});
+  }
+  const variants = wholesaleVariants(feed, records.bindings);
+  let variant = variants.find(({id}) => id === data.variantId);
+  if (adding) {
     const {product, presentation} = data;
     if (typeof product !== 'string' || typeof presentation !== 'string' || !product.trim() ||
       product.length > 100 || presentation.length > 100 || /[\r\n]/.test(product + presentation)) {
       return json({error: 'Ingresá un producto y una presentación de hasta 100 caracteres.'}, 400);
     }
-    const existing = variants.find(entry => sameWholesaleVariant(entry, {product, presentation}));
-    if (existing?.registered) return json({error: 'Ese producto y presentación ya están en el registro.'}, 400);
-    if (existing) delete records.registry[existing.id];
-    else {
-      const id = `manual-${crypto.randomUUID()}`;
-      records.registry[id] = {id, product: product.trim(), presentation: presentation.trim()};
+    variant = variants.find(entry => sameWholesaleVariant(entry, {product, presentation}));
+    if (variant && wholesaleProducts(feed, [variant], records.bindings, current.planning).get(variant.id)) {
+      return json({error: 'Ese producto y presentación ya están vinculados.'}, 400);
     }
-  } else {
-    if (!variant?.registered) return json({error: 'Ese producto ya no está en el registro.'}, 404);
-    delete records.registry[variant.registryId];
-    delete records.bindings[variant.registryId];
-    for (const entry of variants.filter(entry => entry.registryId === variant.registryId && feed.variants.some(item => item.id === entry.id))) {
-      records.registry[entry.id] = null;
-      records.bindings[entry.id] = {productId: null};
+    if (!variant) {
+      const id = `manual-${crypto.randomUUID()}`;
+      variant = {id, bindingId: id, aliases: [], product: product.trim(), presentation: presentation.trim()};
     }
   }
-  const updated = await writeWholesaleRegistry(db, feed.source, records);
-  if (!updated) return json({error: 'El registro cambió. Volvé a abrir el Portal Mayorista e intentá de nuevo.'}, 409);
-  return json(wholesaleOverview(feed, records, current.planning));
+  if (!variant) return json({error: 'Ese producto ya no está disponible en el Portal Mayorista.'}, 404);
+  const productId = removing ? null : data.productId;
+  const product = availableOrderProducts(current.planning).find(({id, kind}) => id === productId && kind !== 'bulk');
+  if ((adding || productId !== null) && !wholesaleProductMatches(variant, product)) {
+    return json({error: 'Elegí un café fraccionado o un producto no-café compatible con la unidad del portal.'}, 400);
+  }
+  for (const id of [variant.id, ...variant.aliases]) delete records.bindings[id];
+  if (product) {
+    records.bindings[variant.id] = {productId, signature: wholesaleProductSignature(product), variant: wholesaleVariantDetails(variant)};
+  } else if (feed.source === 'portal-mayorista-muestra' && variant.id === 'blend-casa-3kg') {
+    records.bindings[variant.id] = {productId: null};
+  }
+  return saveWholesaleBindings(db, feed, records, current.planning, active);
 }
 
 export default {

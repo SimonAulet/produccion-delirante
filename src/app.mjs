@@ -21,9 +21,10 @@ let roastCalculationOpen = false;
 let session, saveQueue = Promise.resolve(), pendingSaves = 0, saveError = null, changingSession = false;
 let historyEntries, historyRecord, historySelection, historyError = '';
 let wholesalePortal, wholesaleError = '', wholesaleResult = '', wholesaleSection = 'orders';
-let wholesaleUpdatedAt = null, wholesaleRefreshing = false;
+let wholesaleUpdatedAt = null, wholesaleRefreshing = false, wholesaleStatus = '';
 let wholesaleLoad = 0;
 let wholesalePickerId = 0;
+let wholesaleBackupPending;
 const wholesaleSelected = new Set();
 
 function notice(msg = '') {
@@ -252,27 +253,49 @@ function wholesaleMappingControl(variant, catalog) {
   const id = `wholesale-options-${++wholesalePickerId}`;
   return `<div class="wholesale-map">
     <div class="wholesale-picker">
-      <input type="text" data-wholesale-map="${esc(variant.id)}" autocomplete="off" value="${esc(linked?.name ?? '')}" placeholder="Buscar en catálogo"
+      <input type="text" data-wholesale-map="${esc(variant.id)}" autocomplete="off" value="${esc(linked?.name ?? '')}" placeholder="Buscar producto interno"
         role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}" aria-label="Vincular ${esc(label)}">
-      <button type="button" data-wholesale-toggle aria-label="Mostrar productos en catálogo">▾</button>
-      <ul class="order-options" id="${id}" role="listbox" aria-label="Productos en catálogo" hidden></ul>
+      <button type="button" data-wholesale-toggle aria-label="Mostrar productos internos">▾</button>
+      <ul class="order-options" id="${id}" role="listbox" aria-label="Productos internos" hidden></ul>
     </div>
     ${linked ? `<button type="button" class="text-button" data-wholesale-unlink="${esc(variant.id)}">Desvincular</button>`
-      : `<button type="button" class="text-button" data-wholesale-add="${esc(variant.id)}">Agregar al catálogo</button>`}
+      : `<button type="button" class="text-button" data-wholesale-add="${esc(variant.id)}" aria-haspopup="dialog">Crear producto interno</button>`}
   </div>`;
 }
 
-function wholesaleLineText({variantId, quantity}, variants) {
-  const variant = variants.get(variantId);
-  if (!variant) return `${orderKg.format(quantity)} × producto desconocido`;
-  const name = esc(`${variant.product}${variant.presentation ? ` · ${variant.presentation}` : ''}`);
-  const kg = variant.unit === 'kg' ? quantity : variant.weightKg ? quantity * variant.weightKg : null;
-  return variant.unit === 'kg' ? `${orderKg.format(quantity)} kg ${name}`
-    : `${orderKg.format(quantity)} × ${name}${kg ? ` <span class="wholesale-line-kg">(${orderKg.format(kg)} kg)</span>` : ''}`;
+function wholesaleCatalogGroups(catalog) {
+  const ingredients = gridProducts();
+  const bulkByIngredient = new Map(catalog.filter(({kind}) => kind === 'bulk').map(product => [product.ingredientId, product]));
+  const bulk = ingredients.map(({id}) => bulkByIngredient.get(id)).filter(Boolean);
+  return [
+    ['Café', [...bulk, ...sortedFractionatedProducts(catalog, ingredients)]],
+    ['No-café', catalog.filter(({kind}) => kind === 'other')],
+  ];
+}
+
+function wholesaleConfiguration(variants, catalog) {
+  if (!variants.length) return '<p class="wholesale-empty">El portal todavía no tiene productos para vincular.</p>';
+  const byProduct = new Map();
+  for (const variant of variants) {
+    const key = wholesaleLinkedProduct(variant, catalog)?.id ?? null;
+    if (!byProduct.has(key)) byProduct.set(key, []);
+    byProduct.get(key).push(variant);
+  }
+  const groups = [['Sin vincular', byProduct.get(null) ?? []],
+    ...wholesaleCatalogGroups(catalog).map(([label, products]) => [label, products.flatMap(({id}) => byProduct.get(id) ?? [])])];
+  const rows = groups.filter(([, entries]) => entries.length).map(([label, entries]) => `<tbody>
+    <tr class="wholesale-config-group"><th scope="rowgroup" colspan="3">${label}</th></tr>
+    ${entries.map(variant => `<tr><td>${esc(variant.product)}</td><td>${esc(variant.presentation || '—')}</td>
+      <td>${wholesaleMappingControl(variant, catalog)}</td></tr>`).join('')}
+  </tbody>`).join('');
+  return `<div class="table-wrap"><table class="wholesale-table wholesale-config-table">
+    <thead><tr><th scope="col">Producto del portal</th><th scope="col">Presentación</th><th scope="col">Producto interno</th></tr></thead>
+    ${rows}
+  </table></div>`;
 }
 
 function wholesaleOrderRow(order, catalog, variants, imported, previous) {
-  const {id, number, date, time, customer, status, type, notes, lines} = order;
+  const {id, number, date, time, customer, status, type, lines} = order;
   const needsMapping = !lines.length || lines.some(({variantId}) => !wholesaleLinkedProduct(variants.get(variantId), catalog));
   let invalidQuantity = false;
   const totalKg = lines.reduce((sum, {variantId, quantity}) => {
@@ -291,7 +314,6 @@ function wholesaleOrderRow(order, catalog, variants, imported, previous) {
     <td><button type="button" class="text-button" data-wholesale-detail="${esc(id)}" aria-haspopup="dialog">${esc(number)}</button></td>
     <td class="wholesale-time">${esc(wholesaleDate(date))}${time ? `<span>${esc(time)}</span>` : ''}</td>
     <td class="wholesale-customer"><strong>${esc(customer)}</strong></td>
-    <td><ul class="wholesale-lines">${lines.map(line => `<li>${wholesaleLineText(line, variants)}</li>`).join('')}</ul>${notes ? `<p class="wholesale-note"><strong>Nota:</strong> ${esc(notes)}</p>` : ''}</td>
     <td class="wholesale-quantity">${orderKg.format(totalKg)} kg</td>
     <td>${type === 'Emergencia' ? '<span class="wholesale-status is-urgent">Emergencia</span>' : esc(type)}</td>
     <td><span class="wholesale-status">${esc(status)}</span></td>
@@ -304,7 +326,6 @@ function wholesaleOrderRow(order, catalog, variants, imported, previous) {
 function wholesaleView() {
   const config = wholesaleSection === 'config';
   let content;
-  let registryHasExamples = false;
   let ordersDescription = '';
   if (wholesalePortal) {
     const {localCopy, demo, from, date} = wholesalePortal;
@@ -324,20 +345,15 @@ function wholesaleView() {
       if (wholesale?.source === source) importedIds.add(wholesale.orderId);
     }
     if (config) {
-      const registry = variants.filter(({registered}) => registered);
-      registryHasExamples = registry.some(({example}) => example);
-      content = registry.length ? `<div class="table-wrap"><table class="wholesale-table wholesale-config-table">
-        <thead><tr><th scope="col">Producto del portal</th><th scope="col">Presentación</th><th scope="col">Producto en catálogo</th><th scope="col"><span class="sr-only">Acciones</span></th></tr></thead>
-        <tbody>${registry.map(variant => `<tr><td>${esc(variant.product)}</td><td>${esc(variant.presentation || '—')}</td>
-          <td>${wholesaleMappingControl(variant, catalog)}</td>
-          <td><button type="button" data-wholesale-remove="${esc(variant.id)}" aria-label="Borrar ${esc(variant.product)} del registro">Borrar</button></td></tr>`).join('')}</tbody>
-      </table></div>` : '<p class="wholesale-empty">El portal todavía no tiene productos para vincular.</p>';
+      content = wholesaleConfiguration(variants, catalog);
     } else {
-      content = externalOrders.length ? `<div class="table-wrap"><table class="wholesale-table wholesale-orders-table">
+      const visibleOrders = wholesaleStatus ? externalOrders.filter(({status}) => status === wholesaleStatus) : externalOrders;
+      content = visibleOrders.length ? `<div class="table-wrap"><table class="wholesale-table wholesale-orders-table">
         <thead><tr><th scope="col"><span class="sr-only">Selección</span></th><th scope="col">Pedido</th><th scope="col">Fecha</th>
-          <th scope="col">Cliente</th><th scope="col">Productos</th><th scope="col">Total a preparar</th><th scope="col">Tipo</th><th scope="col">Estado</th><th scope="col">Importación</th></tr></thead>
-        <tbody>${externalOrders.map(order => wholesaleOrderRow(order, catalog, variantsById, importedIds.has(order.id), previous.includes(order.id))).join('')}</tbody>
-      </table></div>` : '<p class="wholesale-empty">No hay pedidos de los últimos 30 días en el Portal Mayorista.</p>';
+          <th scope="col">Cliente</th><th scope="col">Total a preparar</th><th scope="col">Tipo</th><th scope="col">Estado</th><th scope="col">Importación</th></tr></thead>
+        <tbody>${visibleOrders.map(order => wholesaleOrderRow(order, catalog, variantsById, importedIds.has(order.id), previous.includes(order.id))).join('')}</tbody>
+      </table></div>` : `<p class="wholesale-empty">${wholesaleStatus ? 'No hay pedidos con el estado seleccionado.'
+        : 'No hay pedidos de los últimos 30 días en el Portal Mayorista.'}</p>`;
     }
   }
   return `<section class="panel" aria-labelledby="wholesale-title">
@@ -349,15 +365,21 @@ function wholesaleView() {
       </div>
     </div>
     ${config && wholesalePortal && !wholesaleError ? `<div class="wholesale-toolbar">
-      ${registryHasExamples ? '<p>El registro incluye equivalencias de muestra que podés editar o borrar.</p>' : ''}
-      <button type="button" id="add-wholesale-variant" aria-haspopup="dialog">Agregar producto al registro</button>
+      <button type="button" id="add-wholesale-variant" aria-haspopup="dialog">Agregar producto</button>
+      <button type="button" id="export-wholesale-bindings">Exportar vínculos</button>
+      <button type="button" id="import-wholesale-bindings">Importar vínculos</button>
     </div>` : ''}
-    ${!config && wholesalePortal && !wholesaleError ? `<div class="wholesale-toolbar"><button type="button" id="refresh-wholesale"${wholesaleRefreshing ? ' disabled aria-busy="true"' : ''}>${wholesaleRefreshing ? 'Actualizando…' : 'Actualizar'}</button></div>` : ''}
+    ${!config && wholesalePortal && !wholesaleError ? `<div class="wholesale-toolbar">
+      <button type="button" id="refresh-wholesale"${wholesaleRefreshing ? ' disabled aria-busy="true"' : ''}>${wholesaleRefreshing ? 'Actualizando…' : 'Actualizar'}</button>
+      <label class="wholesale-status-filter">Estado
+        <select id="wholesale-status-filter" class="config-select">
+          ${['', 'Pendiente', 'Despachado'].map(status => `<option value="${status}"${wholesaleStatus === status ? ' selected' : ''}>${status || 'Todos'}</option>`).join('')}
+        </select>
+      </label>
+      ${wholesalePortal.orders.length ? '<button type="button" id="import-wholesale" class="primary wholesale-import-button" disabled>Importar seleccionados</button>' : ''}
+    </div>` : ''}
+    ${!config && wholesaleResult && !wholesaleError ? `<p id="wholesale-result" class="wholesale-import-result" role="status" tabindex="-1">${esc(wholesaleResult)}</p>` : ''}
     ${content}
-    ${!config && wholesalePortal?.orders.length && !wholesaleError ? `<div class="wholesale-footer">
-      <p id="wholesale-result" role="status" tabindex="-1">${esc(wholesaleResult)}</p>
-      <button type="button" id="import-wholesale" class="primary" disabled>Importar seleccionados</button>
-    </div>` : ''}
   </section>`;
 }
 
@@ -392,12 +414,14 @@ async function changeWholesale(path, method, data) {
   wholesaleLoad++;
   const detailId = orderDetail.open ? orderDetail.dataset.wholesaleOrder : undefined;
   const registryDialog = $('#wholesale-registry-dialog');
-  const adding = registryDialog.open;
+  const backupDialog = path === 'respaldo' ? $('#wholesale-backup-dialog') : null;
+  const linking = registryDialog.open;
   let errorMessage = '';
   changingSession = true;
   $('main').inert = true;
   if (detailId !== undefined) orderDetail.inert = true;
-  if (adding) registryDialog.inert = true;
+  if (linking) registryDialog.inert = true;
+  if (backupDialog) backupDialog.inert = true;
   try {
     await saveQueue;
     if (saveError) throw saveError;
@@ -411,47 +435,74 @@ async function changeWholesale(path, method, data) {
       wholesaleSelected.clear();
       const imported = result.count === 1 ? '1 pedido importado.' : `${result.count} pedidos importados.`;
       wholesaleResult = [imported, ...result.skipped.map(({number, reason}) => `${number} · ${reason}`)].join(' ');
+    } else if (backupDialog) {
+      if (result.session) applySession(result.session);
+      wholesalePortal = result.portal;
+      const created = result.created ? `${result.created} ${result.created === 1 ? 'producto interno creado' : 'productos internos creados'}.` : '';
+      const discarded = result.discarded ? `${result.discarded} ${result.discarded === 1 ? 'vínculo descartado' : 'vínculos descartados'}.` : '';
+      $('#saved').textContent = ['Vínculos mayoristas importados.', created, discarded].filter(Boolean).join(' ');
+      backupDialog.close();
     } else {
       wholesalePortal = result;
-      if (adding) registryDialog.close();
+      if (linking) registryDialog.close();
     }
     notice();
   } catch (err) {
     errorMessage = err.message;
-    if (!registryDialog.open && !(detailId !== undefined && orderDetail.open)) notice(errorMessage);
+    if (!registryDialog.open && !backupDialog?.open) notice(errorMessage);
   } finally {
     changingSession = false;
     $('main').inert = false;
     orderDetail.inert = false;
     registryDialog.inert = false;
+    if (backupDialog) backupDialog.inert = false;
     render();
     if (path === 'importar') {
       $('#wholesale-result')?.focus({preventScroll: true});
-    } else if (path === 'vinculo') {
-      const selector = `[data-wholesale-map="${CSS.escape(data.variantId)}"]`;
-      if (detailId !== undefined && orderDetail.open) {
-        showWholesaleOrderDetail(detailId);
-        const error = $('#order-detail-error');
-        error.textContent = errorMessage;
-        error.hidden = !errorMessage;
-        (orderDetail.querySelector(selector) ?? $('#close-order-detail')).focus({preventScroll: true});
-      } else {
-        $(`#content ${selector}`)?.focus({preventScroll: true});
-      }
+    } else if (backupDialog?.open) {
+      $('#wholesale-backup-error').textContent = errorMessage;
     } else if (registryDialog.open) {
       $('#wholesale-registry-error').textContent = errorMessage;
-      $('#wholesale-registry-name').focus();
+      $('#wholesale-registry-product').focus();
+    } else if (detailId !== undefined && orderDetail.open) {
+      showWholesaleOrderDetail(detailId);
+      (orderDetail.querySelector('[data-wholesale-link]') ?? $('#close-order-detail')).focus({preventScroll: true});
+    } else if (path === 'vinculo') {
+      const selector = `[data-wholesale-map="${CSS.escape(data.variantId)}"]`;
+      $(`#content ${selector}`)?.focus({preventScroll: true});
+    } else if (path === 'respaldo') {
+      $('#import-wholesale-bindings')?.focus({preventScroll: true});
     } else {
       $('#add-wholesale-variant')?.focus({preventScroll: true});
     }
   }
 }
 
-function openWholesaleCatalog(variantId) {
+function openWholesaleRegistry(variantId) {
   const variant = wholesalePortal.variants.find(({id}) => id === variantId);
+  if (variantId !== undefined && !variant) return;
+  const form = $('#wholesale-registry-form');
+  form.reset();
+  if (variant) form.dataset.variantId = variant.id;
+  else delete form.dataset.variantId;
+  const {product, presentation, internalProduct} = form.elements;
+  product.value = variant?.product ?? '';
+  presentation.value = variant?.presentation ?? '';
+  product.readOnly = presentation.readOnly = Boolean(variant);
+  internalProduct.value = variant ? wholesaleLinkedProduct(variant, availableOrderProducts(state))?.name ?? '' : '';
+  internalProduct.removeAttribute('aria-invalid');
+  closeOrderOptions(internalProduct);
+  $('#wholesale-registry-error').textContent = '';
+  $('#wholesale-registry-dialog').showModal();
+  (variant ? internalProduct : product).focus();
+}
+
+function openWholesaleCatalog(variantId, details = {}) {
+  const variant = wholesalePortal.variants.find(({id}) => id === variantId) ?? details;
   const form = $('#wholesale-catalog-form');
   form.reset();
-  form.dataset.variantId = variantId;
+  if (variantId !== undefined) form.dataset.variantId = variantId;
+  else delete form.dataset.variantId;
   form.elements.kind.value = variant.unit === 'unidad' || !state.products.length ? 'other' : 'package';
   form.elements.productName.value = [variant.product, variant.presentation].filter(Boolean).join(' ').slice(0, 100);
   form.elements.weight.value = variant.weightKg ?? '';
@@ -489,19 +540,29 @@ $('#wholesale-catalog-form').onsubmit = async e => {
     if (saveError) throw saveError;
     const product = {id: nextCatalogId('product', state.orderProducts), name: productName.value.trim(), kind: kind.value};
     if (product.kind === 'package') Object.assign(product, {ingredientId: Number(ingredientId.value), weight: numeric(weight.value)});
+    const variant = wholesalePortal.variants.find(({id}) => id === form.dataset.variantId);
+    if (variant && !wholesaleProductMatches(variant, product)) throw new Error('Elegí un tipo de producto compatible con la unidad del portal.');
     const orderProducts = validate({...state, orderProducts: [...state.orderProducts, product]}).orderProducts;
     const result = await d1Request('jornada', 'PUT', {id: session.id, revision: session.revision, snapshot: {...planningBackup(), orderProducts}});
     session.revision = result.revision;
     state = {...state, orderProducts};
-    $('#saved').textContent = 'Producto agregado al catálogo';
+    $('#saved').textContent = 'Producto interno creado';
     dialog.close();
     render();
-    const selector = `[data-wholesale-map="${CSS.escape(form.dataset.variantId)}"]`;
-    const search = (orderDetail.open ? orderDetail : $('#content')).querySelector(selector);
-    if (search) {
-      search.focus();
+    if ($('#wholesale-registry-dialog').open) {
+      const search = $('#wholesale-registry-product');
       search.value = product.name;
-      showOrderOptions(search);
+      search.removeAttribute('aria-invalid');
+      closeOrderOptions(search);
+      $('#wholesale-registry-error').textContent = '';
+      search.focus();
+    } else {
+      const search = $(`#content [data-wholesale-map="${CSS.escape(form.dataset.variantId)}"]`);
+      if (search) {
+        search.focus();
+        search.value = product.name;
+        showOrderOptions(search);
+      }
     }
   } catch (err) {
     error.textContent = err.message;
@@ -513,10 +574,24 @@ $('#wholesale-catalog-form').onsubmit = async e => {
 };
 
 $('#cancel-wholesale-registry').onclick = () => $('#wholesale-registry-dialog').close();
+$('#create-wholesale-registry-product').onclick = () => {
+  const form = $('#wholesale-registry-form');
+  const {product, presentation} = form.elements;
+  openWholesaleCatalog(form.dataset.variantId, {product: product.value.trim(), presentation: presentation.value.trim()});
+};
 $('#wholesale-registry-form').onsubmit = e => {
   e.preventDefault();
-  const {product, presentation} = e.currentTarget.elements;
-  void changeWholesale('registro', 'POST', {product: product.value, presentation: presentation.value});
+  const {dataset: {variantId}, elements: {product, presentation, internalProduct}} = e.currentTarget;
+  const {preferred} = orderMatches(internalProduct);
+  if (!preferred) {
+    $('#wholesale-registry-error').textContent = 'Elegí un producto interno de la lista.';
+    internalProduct.setAttribute('aria-invalid', 'true');
+    internalProduct.focus();
+    showOrderOptions(internalProduct);
+    return;
+  }
+  if (variantId !== undefined) void changeWholesale('vinculo', 'PUT', {variantId, productId: preferred.id});
+  else void changeWholesale('registro', 'POST', {product: product.value, presentation: presentation.value, productId: preferred.id});
 };
 
 function ordersView() {
@@ -1247,6 +1322,12 @@ function gridProducts(products = state.products) {
   return [...products.filter(product => product.components), ...products.filter(product => !product.components)];
 }
 
+function sortedFractionatedProducts(products, ingredients) {
+  const positions = new Map(ingredients.map(({id}, index) => [id, index]));
+  return products.filter(({kind}) => kind === 'package').sort((a, b) =>
+    (positions.get(a.ingredientId) ?? ingredients.length) - (positions.get(b.ingredientId) ?? ingredients.length) || b.weight - a.weight);
+}
+
 function orderGrid() {
   const products = gridProducts();
   const balances = orderBalances({...state, products});
@@ -1770,10 +1851,10 @@ function configBulkProducts(ingredients) {
 }
 
 function configFractionatedProducts(ingredients) {
-  const rows = draft.orderProducts.filter(({kind}) => kind === 'package').map(({id, name, ingredientId, weight}) => {
+  const rows = sortedFractionatedProducts(draft.orderProducts, ingredients).map(({id, name, ingredientId, weight}) => {
     const label = name || 'producto nuevo';
     const field = key => `data-order-product-id="${id}" data-field="${key}"`;
-    return `<tr>
+    return `<tr data-fractionated-product="${id}">
       <td>${nameInput(name, field('name'), `Nombre de ${label}`)}</td>
       <td><select class="config-select" ${field('ingredientId')} aria-label="Café o blend de ${esc(label)}">
         <option value="">Elegí un café o blend</option>
@@ -1793,6 +1874,19 @@ function configFractionatedProducts(ingredients) {
       <tbody>${rows}</tbody>
     </table></div>` : `<p class="config-empty">${ingredients.length ? 'Todavía no hay cafés fraccionados.' : 'Agregá un café o blend para poder crear productos.'}</p>`}
   </section>`;
+}
+
+function repositionFractionatedProduct(field) {
+  const row = field.closest('[data-fractionated-product]');
+  const tableBody = row.parentElement;
+  const products = sortedFractionatedProducts(draft.orderProducts, gridProducts(draft.products));
+  const index = products.findIndex(({id}) => id === Number(row.dataset.fractionatedProduct));
+  const next = products[index + 1];
+  const sibling = next ? tableBody.querySelector(`[data-fractionated-product="${next.id}"]`) : null;
+  if (sibling === row.nextElementSibling) return;
+  const focused = document.activeElement === field;
+  tableBody.insertBefore(row, sibling);
+  if (focused) field.focus({preventScroll: true});
 }
 
 function configNonCoffeeProducts() {
@@ -1936,7 +2030,8 @@ function configView() {
   const coffees = tab === 'config-coffees';
   return `<div class="config-toolbar">
     ${coffees ? '<p>Los cambios actualizan el cálculo de tueste. Revisá las bachas de los cafés afectados.</p>' : ''}
-    <div class="actions"><button id="discard-config">Descartar</button><button id="save-config" class="primary">Guardar cambios</button></div>
+    <div class="actions">${tab === 'config-products' ? '<button id="export-catalog" type="button">Exportar productos</button>' : ''}
+      <button id="discard-config">Descartar</button><button id="save-config" class="primary">Guardar cambios</button></div>
   </div>
   ${coffees ? configCoffeeView() : tab === 'config-products' ? configProductsView() : configLots()}`;
 }
@@ -2215,6 +2310,12 @@ $('#content').addEventListener('focusout', e => {
 
 $('#content').addEventListener('change', e => {
   const el = e.target;
+  if (el.id === 'wholesale-status-filter') {
+    wholesaleStatus = el.value;
+    render();
+    $('#wholesale-status-filter').focus({preventScroll: true});
+    return;
+  }
   if (el.dataset.wholesaleSelect !== undefined) {
     refreshWholesaleSelection();
     return;
@@ -2246,6 +2347,11 @@ $('#content').addEventListener('change', e => {
     product.ingredientId = Number(el.value);
     dirty = true;
     if (!hasInvalid()) notice();
+    repositionFractionatedProduct(el);
+    return;
+  }
+  if (el.matches('input[data-order-product-id][data-field="weight"]:not([aria-invalid="true"])')) {
+    repositionFractionatedProduct(el);
     return;
   }
   if (el.matches('.config-lot')) {
@@ -2595,17 +2701,17 @@ $('#content').addEventListener('click', async e => {
       } else if (b.dataset.wholesaleUnlink !== undefined) {
         await changeWholesale('vinculo', 'PUT', {variantId: b.dataset.wholesaleUnlink, productId: null});
       } else if (b.id === 'add-wholesale-variant') {
-        $('#wholesale-registry-form').reset();
-        $('#wholesale-registry-error').textContent = '';
-        $('#wholesale-registry-dialog').showModal();
-      } else if (b.dataset.wholesaleRemove !== undefined) {
-        const variant = wholesalePortal.variants.find(({id}) => id === b.dataset.wholesaleRemove);
-        if (confirm(`¿Borrar «${variant.product}${variant.presentation ? ` · ${variant.presentation}` : ''}» del registro mayorista?`)) {
-          await changeWholesale('registro', 'DELETE', {variantId: variant.id});
-        }
+        openWholesaleRegistry();
+      } else if (b.id === 'export-wholesale-bindings') {
+        const backup = await d1Request('portal-mayorista/respaldo');
+        downloadFile(new Blob([JSON.stringify(backup, null, 2)], {type: 'application/json'}),
+          `vinculos-portal-mayorista-${session.date}.json`);
+      } else if (b.id === 'import-wholesale-bindings') {
+        $('#wholesale-backup-file').click();
       }
     } else if (configTabs.includes(tab)) {
       if (b.id === 'save-config') saveConfig();
+      else if (b.id === 'export-catalog') exportProductCatalog();
       else editCatalog(b);
     } else if (b.id === 'load-roast-lot') {
       openRoastLot(b.textContent);
@@ -2717,12 +2823,19 @@ function renderOrderDetail({name, metadata, lines, editable = false}) {
   const wholesaleDetails = $('#order-detail-wholesale');
   wholesaleDetails.hidden = !metadata;
   wholesaleDetails.innerHTML = metadata ?? '';
-  $('#order-detail-lines').innerHTML = lines.map(({name, amount, mapping, warning = 'Sin vincular'}) =>
-    `<div><dt>${esc(name)}</dt><dd>${mapping ? `<span class="wholesale-status needs-mapping">${esc(warning)}</span>` : esc(amount)}</dd>
-      ${mapping ? `<dd class="order-detail-mapping">${mapping}</dd>` : ''}</div>`
-  ).join('');
+  $('#order-detail-lines').innerHTML = lines.map(({name, amount, variantId, presentation, warning}) => {
+    if (variantId === undefined) return `<div><dt>${esc(name)}</dt><dd>${esc(amount)}</dd></div>`;
+    const action = warning ? 'Cambiar vínculo' : 'Vincular';
+    return `<div class="order-detail-portal-line">
+      <dt>${esc(name)}</dt>
+      <dd><button type="button" data-wholesale-link="${esc(variantId)}" aria-haspopup="dialog" aria-label="${esc(`${action} ${name}${presentation ? ` · ${presentation}` : ''}`)}">${action}</button></dd>
+      <dd class="order-detail-variant">
+        <dl><dt>Presentación</dt><dd>${esc(presentation || '—')}</dd><dt>Cantidad</dt><dd>${esc(amount)}</dd></dl>
+        ${warning ? `<span class="wholesale-status needs-mapping">${esc(warning)}</span>` : ''}
+      </dd>
+    </div>`;
+  }).join('');
   $('#order-detail-empty').hidden = lines.length > 0;
-  $('#order-detail-error').hidden = true;
   $('#edit-order').hidden = !editable;
   $('#delete-order').hidden = !editable;
 }
@@ -2752,9 +2865,10 @@ function showWholesaleOrderDetail(id) {
     if (product) {
       const localQuantity = wholesaleLineQuantity(variant, product, quantity);
       if (localQuantity !== null) return {name: product.name, amount: orderLineQuantity({quantity: localQuantity, kind: product.kind})};
-      return {name: product.name, mapping: wholesaleMappingControl(variant, catalog), warning: 'Revisar cantidad'};
     }
-    return {name: variant.product, mapping: wholesaleMappingControl(variant, catalog)};
+    const amount = variant.unit === 'bolsa' ? `${preciseKg.format(quantity)} ${quantity === 1 ? 'bolsa' : 'bolsas'}`
+      : orderLineQuantity({quantity, kind: variant.unit === 'kg' ? 'bulk' : 'other'});
+    return {name: variant.product, presentation: variant.presentation, variantId, amount, warning: product ? 'Revisar cantidad' : ''};
   });
   orderDetail.dataset.wholesaleOrder = id;
   renderOrderDetail({name: `${order.number} · ${order.customer}`, metadata: wholesaleMetadata(order, false), lines});
@@ -2765,10 +2879,8 @@ function showWholesaleOrderDetail(id) {
 }
 
 orderDetail.addEventListener('click', e => {
-  const add = e.target.closest('[data-wholesale-add]');
-  if (add) openWholesaleCatalog(add.dataset.wholesaleAdd);
-  const unlink = e.target.closest('[data-wholesale-unlink]');
-  if (unlink) void changeWholesale('vinculo', 'PUT', {variantId: unlink.dataset.wholesaleUnlink, productId: null});
+  const link = e.target.closest('[data-wholesale-link]');
+  if (link) openWholesaleRegistry(link.dataset.wholesaleLink);
 });
 orderDetail.addEventListener('close', () => {
   const id = orderDetail.dataset.wholesaleOrder;
@@ -2905,13 +3017,16 @@ function orderMatches(search) {
   const normalize = name => key(name).normalize('NFD').replace(/\p{M}/gu, '');
   const query = key(search.value);
   const words = normalize(query).split(/\s+/);
-  const variantId = search.dataset.wholesaleMap;
+  const registry = search.id === 'wholesale-registry-product';
+  const variantId = registry ? search.form.dataset.variantId : search.dataset.wholesaleMap;
   const savedProduct = savedOrderProducts.get(search);
-  let catalog = variantId === undefined && loadingStock ? state.products : availableOrderProducts(state);
+  let catalog = !registry && variantId === undefined && loadingStock ? state.products : availableOrderProducts(state);
+  if (registry || variantId !== undefined) catalog = catalog.filter(({kind}) => kind !== 'bulk');
   if (variantId !== undefined) {
     const variant = wholesalePortal.variants.find(({id}) => id === variantId);
     catalog = catalog.filter(product => wholesaleProductMatches(variant, product));
   }
+  if (registry) catalog = wholesaleCatalogGroups(catalog).flatMap(([, products]) => products);
   // Keep the original option on a saved line even if its catalog entry changed or was removed.
   const choices = savedProduct ? [savedProduct, ...catalog.filter(({name}) => key(name) !== key(savedProduct.name))] : catalog;
   const matches = choices.filter(({name}) => {
@@ -2954,6 +3069,26 @@ function setActiveOrderOption(search, option) {
   }
 }
 
+function positionWholesaleOptions(search) {
+  const list = orderOptions(search);
+  const bounds = search.closest('.wholesale-picker').getBoundingClientRect();
+  const {clientHeight, clientWidth} = document.documentElement;
+  const gap = 4;
+  if (bounds.bottom <= gap || bounds.top >= clientHeight - gap || bounds.right <= gap || bounds.left >= clientWidth - gap) {
+    closeOrderOptions(search);
+    return;
+  }
+  const left = Math.max(gap, bounds.left);
+  list.style.left = `${left}px`;
+  list.style.width = `${Math.min(bounds.width, clientWidth - left - gap)}px`;
+  const below = clientHeight - bounds.bottom - 2 * gap;
+  const above = bounds.top - 2 * gap;
+  const opensAbove = below < Math.min(list.scrollHeight + 2, 154) && above > below;
+  list.style.top = opensAbove ? 'auto' : `${bounds.bottom + gap}px`;
+  list.style.bottom = opensAbove ? `${clientHeight - bounds.top + gap}px` : 'auto';
+  list.style.setProperty('--available-space', `${Math.max(0, opensAbove ? above : below)}px`);
+}
+
 function showOrderOptions(search) {
   const {matches, preferred} = orderMatches(search);
   const list = orderOptions(search);
@@ -2961,7 +3096,10 @@ function showOrderOptions(search) {
     `<li id="${list.id}-${index}" role="option" aria-selected="false" data-order-option="${index}">${esc(name)}</li>`
   ).join('') || '<li role="option" aria-disabled="true">Sin coincidencias</li>';
   list.hidden = false;
-  if (search.dataset.wholesaleMap === undefined) {
+  if (search.dataset.wholesaleMap !== undefined) {
+    positionWholesaleOptions(search);
+    if (list.hidden) return;
+  } else if (search.id !== 'wholesale-registry-product') {
     const field = search.getBoundingClientRect();
     const body = search.closest('.order-dialog-body').getBoundingClientRect();
     const below = body.bottom - field.bottom;
@@ -2992,8 +3130,13 @@ function selectOrderOption(search, option, focusDate = false) {
   }
   search.value = product.name;
   search.removeAttribute('aria-invalid');
-  orderError.textContent = '';
   closeOrderOptions(search);
+  if (search.id === 'wholesale-registry-product') {
+    $('#wholesale-registry-error').textContent = '';
+    search.form.querySelector('button[type="submit"]').focus();
+    return;
+  }
+  orderError.textContent = '';
   setOrderUnit(search, product);
   const row = search.closest('.order-line');
   const quantity = row.querySelector('[data-order-quantity]');
@@ -3124,45 +3267,80 @@ function handleOrderSearchKey(e) {
   }
 }
 
-for (const scope of [$('#content'), orderDetail]) {
-  scope.addEventListener('input', e => {
-    if (e.target.matches('[data-wholesale-map]')) showOrderOptions(e.target);
-  });
-  scope.addEventListener('focusout', e => {
-    const search = e.target;
-    if (search.matches('[data-wholesale-map]')) {
+const wholesaleRegistrySearch = $('#wholesale-registry-product');
+wholesaleRegistrySearch.addEventListener('focus', () => {
+  if (!wholesaleRegistrySearch.value) showOrderOptions(wholesaleRegistrySearch);
+});
+wholesaleRegistrySearch.addEventListener('input', () => {
+  wholesaleRegistrySearch.removeAttribute('aria-invalid');
+  $('#wholesale-registry-error').textContent = '';
+  showOrderOptions(wholesaleRegistrySearch);
+});
+wholesaleRegistrySearch.addEventListener('click', () => {
+  if (orderOptions(wholesaleRegistrySearch).hidden) {
+    wholesaleRegistrySearch.select();
+    showOrderOptions(wholesaleRegistrySearch);
+  }
+});
+wholesaleRegistrySearch.addEventListener('blur', () => closeOrderOptions(wholesaleRegistrySearch));
+wholesaleRegistrySearch.addEventListener('keydown', e => {
+  if (!e.isComposing) handleOrderSearchKey(e);
+});
+const wholesaleRegistryOptions = orderOptions(wholesaleRegistrySearch);
+wholesaleRegistryOptions.addEventListener('mousedown', e => {
+  if (e.target.closest('[data-order-option]')) e.preventDefault();
+});
+wholesaleRegistryOptions.addEventListener('click', e => {
+  const option = e.target.closest('[data-order-option]');
+  if (option) selectOrderOption(wholesaleRegistrySearch, option);
+});
+
+function repositionWholesaleOptions(e) {
+  const search = document.activeElement;
+  if (search?.matches('[data-wholesale-map][aria-expanded="true"]') && e.target !== orderOptions(search)) {
+    positionWholesaleOptions(search);
+  }
+}
+window.addEventListener('resize', repositionWholesaleOptions);
+window.addEventListener('scroll', repositionWholesaleOptions, {capture: true, passive: true});
+
+$('#content').addEventListener('input', e => {
+  if (e.target.matches('[data-wholesale-map]')) showOrderOptions(e.target);
+});
+$('#content').addEventListener('focusout', e => {
+  const search = e.target;
+  if (search.matches('[data-wholesale-map]')) {
+    closeOrderOptions(search);
+    search.value = search.defaultValue;
+  }
+});
+$('#content').addEventListener('mousedown', e => {
+  if (e.target.closest('.wholesale-picker :is([data-order-option], [data-wholesale-toggle])')) e.preventDefault();
+});
+$('#content').addEventListener('click', e => {
+  const picker = e.target.closest('.wholesale-picker');
+  if (!picker) return;
+  const search = picker.querySelector('[data-wholesale-map]');
+  const option = e.target.closest('[data-order-option]');
+  if (option) selectOrderOption(search, option);
+  else if (e.target.closest('[data-wholesale-toggle]')) {
+    const list = orderOptions(search);
+    if (list.hidden) {
+      search.focus();
+      search.value = '';
+      showOrderOptions(search);
+    } else {
       closeOrderOptions(search);
       search.value = search.defaultValue;
     }
-  });
-  scope.addEventListener('mousedown', e => {
-    if (e.target.closest('.wholesale-picker :is([data-order-option], [data-wholesale-toggle])')) e.preventDefault();
-  });
-  scope.addEventListener('click', e => {
-    const picker = e.target.closest('.wholesale-picker');
-    if (!picker) return;
-    const search = picker.querySelector('[data-wholesale-map]');
-    const option = e.target.closest('[data-order-option]');
-    if (option) selectOrderOption(search, option);
-    else if (e.target.closest('[data-wholesale-toggle]')) {
-      const list = orderOptions(search);
-      if (list.hidden) {
-        search.focus();
-        search.value = '';
-        showOrderOptions(search);
-      } else {
-        closeOrderOptions(search);
-        search.value = search.defaultValue;
-      }
-    } else if (e.target === search && orderOptions(search).hidden) {
-      search.select();
-      showOrderOptions(search);
-    }
-  });
-  scope.addEventListener('keydown', e => {
-    if (!e.isComposing && e.target.matches('[data-wholesale-map]')) handleOrderSearchKey(e);
-  });
-}
+  } else if (e.target === search && orderOptions(search).hidden) {
+    search.select();
+    showOrderOptions(search);
+  }
+});
+$('#content').addEventListener('keydown', e => {
+  if (!e.isComposing && e.target.matches('[data-wholesale-map]')) handleOrderSearchKey(e);
+});
 
 orderLines.addEventListener('keydown', e => {
   if (e.isComposing) return;
@@ -3259,6 +3437,67 @@ function downloadFile(blob, filename) {
   a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+$('#wholesale-backup-file').onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file || changingSession) return;
+  const configurationRevision = wholesalePortal?.configurationRevision;
+  changingSession = true;
+  $('main').inert = true;
+  try {
+    const backup = JSON.parse(await file.text());
+    await saveQueue;
+    if (saveError) throw saveError;
+    const {count, missing} = await d1Request('portal-mayorista/respaldo', 'POST',
+      {backup, configurationRevision, id: session.id, revision: session.revision});
+    wholesaleBackupPending = {backup, configurationRevision, missing};
+    $('#wholesale-backup-summary').textContent = `El archivo trae ${count} ${count === 1 ? 'vínculo' : 'vínculos'}. Al confirmar, se reemplazarán los vínculos mayoristas actuales.`;
+    $('#wholesale-backup-missing').innerHTML = missing.map(({product, reason, count: links}, index) => {
+      const details = [product.ingredient, product.weight ? `${fmt(product.weight)} kg` : ''].filter(Boolean).join(' · ');
+      return `<div><label for="wholesale-backup-choice-${index}"><strong>${esc(product.name)}</strong> · ${links} ${links === 1 ? 'vínculo' : 'vínculos'}</label>
+        ${details ? `<p>${esc(details)}</p>` : ''}${reason ? `<p>${esc(reason)}</p>` : ''}
+        <select id="wholesale-backup-choice-${index}" name="choice-${index}" class="config-select" required>
+          <option value="">Elegí una acción</option>${reason ? '' : '<option value="create">Crear producto interno</option>'}
+          <option value="discard">Descartar ${links === 1 ? 'vínculo' : 'vínculos'}</option>
+        </select></div>`;
+    }).join('');
+    $('#wholesale-backup-error').textContent = '';
+    $('#wholesale-backup-dialog').showModal();
+  } catch (err) {
+    notice(err instanceof SyntaxError ? 'El archivo de vínculos no contiene un JSON válido.' : err.message);
+  } finally {
+    changingSession = false;
+    $('main').inert = false;
+  }
+};
+
+$('#cancel-wholesale-backup').onclick = () => $('#wholesale-backup-dialog').close();
+$('#wholesale-backup-dialog').addEventListener('cancel', e => {
+  if (changingSession) e.preventDefault();
+});
+$('#wholesale-backup-dialog').addEventListener('close', () => { wholesaleBackupPending = undefined; });
+$('#wholesale-backup-form').onsubmit = e => {
+  e.preventDefault();
+  if (!wholesaleBackupPending) return;
+  const {backup, configurationRevision, missing} = wholesaleBackupPending;
+  const decisions = Object.fromEntries(missing.map(({key}, index) => [key, e.currentTarget.elements[`choice-${index}`].value]));
+  $('#wholesale-backup-error').textContent = '';
+  void changeWholesale('respaldo', 'PUT', {backup, configurationRevision, decisions});
+};
+
+function exportProductCatalog() {
+  if (dirty || hasInvalid()) return notice('Guardá los cambios antes de exportar los productos.');
+  const ingredients = gridProducts();
+  const names = new Map(ingredients.map(({id, name}) => [id, name]));
+  const products = [
+    ...state.orderProducts.filter(({kind}) => kind === 'bulk'),
+    ...sortedFractionatedProducts(state.orderProducts, ingredients),
+    ...state.orderProducts.filter(({kind}) => kind === 'other'),
+  ].map(({ingredientId, ...product}) => ({...product, ingredient: names.get(ingredientId)}));
+  const backup = {type: 'produccion-delirante-productos', version: 1, products};
+  downloadFile(new Blob([JSON.stringify(backup, null, 2)], {type: 'application/json'}), `productos-delirante-${session.date}.json`);
 }
 
 $('#export').onclick = () => {

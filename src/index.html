@@ -104,28 +104,47 @@
   <dl id="order-detail-wholesale" class="wholesale-metadata" hidden></dl>
   <dl id="order-detail-lines"></dl>
   <p id="order-detail-empty" hidden>Este pedido está vacío.</p>
-  <p id="order-detail-error" role="alert" hidden></p>
   <div class="actions">
     <button type="button" id="close-order-detail">Cerrar</button>
     <button type="button" id="delete-order">Borrar</button>
     <button type="button" id="edit-order" class="primary">Editar pedido</button>
   </div>
 </dialog>
+<input id="wholesale-backup-file" type="file" accept="application/json,.json" hidden>
+<dialog id="wholesale-backup-dialog" aria-labelledby="wholesale-backup-title">
+  <form id="wholesale-backup-form" method="dialog">
+    <h2 id="wholesale-backup-title">Importar vínculos mayoristas</h2>
+    <p id="wholesale-backup-summary"></p>
+    <div id="wholesale-backup-missing"></div>
+    <p class="wholesale-form-error" id="wholesale-backup-error" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="cancel-wholesale-backup">Cancelar</button>
+      <button class="primary" type="submit">Importar vínculos</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="wholesale-registry-dialog" aria-labelledby="wholesale-registry-title">
   <form id="wholesale-registry-form" method="dialog">
-    <h2 id="wholesale-registry-title">Agregar producto al registro</h2>
+    <h2 id="wholesale-registry-title">Vincular producto del portal</h2>
     <label>Producto del portal<input id="wholesale-registry-name" name="product" required maxlength="100" autocomplete="off"></label>
     <label>Presentación<input name="presentation" maxlength="100" autocomplete="off"></label>
+    <label for="wholesale-registry-product">Producto interno</label>
+    <div class="order-picker wholesale-registry-picker">
+      <input id="wholesale-registry-product" name="internalProduct" autocomplete="off" placeholder="Buscar producto interno"
+        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="wholesale-registry-options" required>
+      <ul class="order-options" id="wholesale-registry-options" role="listbox" aria-label="Productos internos" hidden></ul>
+    </div>
+    <button type="button" class="text-button" id="create-wholesale-registry-product" aria-haspopup="dialog">Crear producto interno</button>
     <p class="wholesale-form-error" id="wholesale-registry-error" role="alert"></p>
     <div class="actions">
       <button type="button" id="cancel-wholesale-registry">Cancelar</button>
-      <button class="primary" type="submit">Agregar</button>
+      <button class="primary" type="submit">Guardar vínculo</button>
     </div>
   </form>
 </dialog>
 <dialog id="wholesale-catalog-dialog" aria-labelledby="wholesale-catalog-title">
   <form id="wholesale-catalog-form" method="dialog">
-    <h2 id="wholesale-catalog-title">Agregar al catálogo</h2>
+    <h2 id="wholesale-catalog-title">Crear producto interno</h2>
     <label>Tipo de producto
       <select class="config-select" id="wholesale-catalog-kind" name="kind">
         <option value="package">Café fraccionado</option>
@@ -140,7 +159,7 @@
     <p class="wholesale-form-error" id="wholesale-catalog-error" role="alert"></p>
     <div class="actions">
       <button type="button" id="cancel-wholesale-catalog">Cancelar</button>
-      <button class="primary" type="submit">Agregar producto</button>
+      <button class="primary" type="submit">Crear producto</button>
     </div>
   </form>
 </dialog>
