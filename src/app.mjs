@@ -307,6 +307,12 @@ function wholesaleView() {
   const config = wholesaleSection === 'config';
   let content;
   let registryHasExamples = false;
+  let ordersDescription = '';
+  if (wholesalePortal) {
+    const {localCopy, demo, from, date} = wholesalePortal;
+    ordersDescription = localCopy ? 'Copia local de pedidos del portal' : demo ? 'Pedidos ficticios de muestra' : 'Pedidos de los últimos 30 días';
+    if (from && (localCopy || !demo)) ordersDescription += ` · ${wholesaleDate(from)} al ${wholesaleDate(date)}`;
+  }
   if (wholesaleError) {
     content = `<div class="wholesale-empty"><p role="alert">${esc(wholesaleError)}</p><button type="button" id="reload-wholesale">Reintentar</button></div>`;
   } else if (!wholesalePortal) {
@@ -338,8 +344,7 @@ function wholesaleView() {
   }
   return `<section class="panel" aria-labelledby="wholesale-title">
     <div class="panel-head wholesale-header">
-      <div><h2 id="wholesale-title">Portal Mayorista</h2>${wholesalePortal ? `<p>${wholesalePortal.demo ? 'Pedidos ficticios de muestra'
-        : `Pedidos de los últimos 30 días${wholesalePortal.from ? ` · ${esc(wholesaleDate(wholesalePortal.from))} al ${esc(wholesaleDate(wholesalePortal.date))}` : ''}`}${wholesaleUpdatedAt ? ` · Actualizado a las ${esc(wholesaleUpdatedAt)}` : ''}</p>` : ''}</div>
+      <div><h2 id="wholesale-title">Portal Mayorista</h2>${ordersDescription ? `<p>${esc(ordersDescription)}${wholesaleUpdatedAt ? ` · Actualizado a las ${esc(wholesaleUpdatedAt)}` : ''}</p>` : ''}</div>
       <div class="actions" role="group" aria-label="Vistas de Portal Mayorista">
         <button type="button" data-wholesale-section="orders" aria-pressed="${!config}">Pedidos</button>
         <button type="button" data-wholesale-section="config" aria-pressed="${config}">Configuración</button>

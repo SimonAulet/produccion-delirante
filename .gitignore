@@ -5,4 +5,5 @@
 /jornadas.sql
 
 # Secretos locales de wrangler
-/.dev.vars
+/.dev.vars*
+/.env*

@@ -11,6 +11,15 @@
     "migrations_dir": "drizzle"
   }],
   "env": {
+    "local-portal": {
+      "vars": {"WHOLESALE_MODE": "live", "PORTAL_MAYORISTA_URL": "https://pedidos.cafedelirante.com.ar"},
+      "d1_databases": [{
+        "binding": "DB",
+        "database_name": "produccion-delirante-local-portal",
+        "database_id": "00000000-0000-4000-8000-000000000002",
+        "migrations_dir": "drizzle"
+      }]
+    },
     "production": {
       "name": "produccion-delirante",
       "workers_dev": true,

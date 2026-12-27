@@ -268,7 +268,10 @@ async function handleWholesale(request, db, date, mode, pathname, env) {
   const adding = pathname === '/api/portal-mayorista/registro' && request.method === 'POST';
   const removing = pathname === '/api/portal-mayorista/registro' && request.method === 'DELETE';
   if (!overview && !link && !importing && !adding && !removing) return json({error: 'Acción no disponible.'}, 404);
-  const feed = await readWholesaleFeed(mode, env);
+  const localCopy = mode === 'demo'
+    ? await db.prepare('SELECT datos FROM portal_mayorista_copia WHERE id = 1').first('datos')
+    : null;
+  const feed = localCopy ? {...JSON.parse(localCopy), demo: true, localCopy: true} : await readWholesaleFeed(mode, env);
   const active = overview ? await currentSession(db, date) : await latestSession(db);
   if (active?.date !== date) return conflict();
   const current = normalizeSession((await loadSession(db, active)).snapshot);

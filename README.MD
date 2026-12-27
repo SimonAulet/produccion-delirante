@@ -25,3 +25,13 @@ Para respaldar D1, exportá la base completa en SQL. Los pedidos, lotes y demás
 mkdir -p respaldos
 pnpm exec wrangler d1 export produccion-delirante-local --local --output respaldos/produccion.sql
 ```
+
+## Probar el importador con el Portal Mayorista
+
+`pnpm dev:d1` usa la copia de pedidos guardada en la base D1 local o, si no hay una copia, los pedidos ficticios de muestra. Para consultar pedidos actualizados del portal, creá el archivo `.dev.vars.local-portal` en la carpeta del proyecto y guardá el token de lectura en esta variable.
+
+```dotenv
+PORTAL_MAYORISTA_TOKEN="tu-token-de-lectura"
+```
+
+El archivo está excluido de Git. Ejecutá `pnpm dev:portal` y abrí [la app local conectada al portal](http://127.0.0.1:8788). En **Portal Mayorista** podés consultar los pedidos y vincular productos. Las importaciones se guardan en `produccion-delirante-local-portal`, una base D1 local separada que empieza con el catálogo inicial y conserva sus propios vínculos y jornadas.
