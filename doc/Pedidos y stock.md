@@ -1,10 +1,10 @@
 # Pedidos y stock
 
-**Pedidos y stock**, **Stock inicial** y **Stock tostador** comparten el resumen superior. La cantidad y los kg de pedidos incluyen **Stock tostador**. **Kg a tostar** muestra cuántos kg tostados faltan según el cálculo por café de la grilla.
+**Pedidos y stock**, **Stock inicial** y **Stock tostador** comparten el resumen superior. La cantidad y los kg de pedidos incluyen **Stock tostador** cuando está habilitado. **Kg a tostar** muestra cuántos kg tostados faltan según el cálculo por café de la grilla.
 
 El servidor local guarda la planificación en su base D1. **Exportar respaldo** descarga una copia en JSON de la planificación actual. **Importar** recupera una copia y reemplaza la planificación actual tras confirmar.
 
-La planificación abre en la jornada de hoy según la hora de Buenos Aires. Al cambiar de fecha, la jornada anterior queda disponible en **Historial** si la producción tiene sus lotes cargados. Desde ahí podés abrirla con **Editar jornada** y volver con **Volver a hoy**. **Reiniciar producción** descarta la jornada actual y pone a cero pedidos, stock y plan de tueste.
+La planificación abre en la jornada de hoy según la hora de Buenos Aires. Al cambiar de fecha, la jornada anterior queda disponible en **Historial** si la producción tiene sus lotes cargados. Desde ahí podés abrirla con **Editar jornada** y volver con **Volver a hoy**. **Reiniciar producción** descarta la jornada actual, carga **Stock tostador** desde la plantilla y calcula un nuevo plan de tueste con el stock inicial en cero.
 
 Los casilleros decimales aceptan punto o coma. Al salir del campo, `12,5` queda escrito como `12.5`, y `23.` o `23,` quedan como `23`. Los valores inválidos se marcan en rojo con el aviso **Formato inválido**. Los casilleros de la grilla guardan los cambios válidos al salir del campo.
 
@@ -52,4 +52,6 @@ El stock inicial empieza en cero al abrir una nueva jornada y se conserva al usa
 
 ## Stock tostador
 
-Es el primer pedido de la jornada y se carga con los valores de la jornada anterior. Para editarlo, abrilo desde la lista de pedidos, desde la pestaña **Stock tostador** o editá su columna en **Ver totales**. Los cambios se guardan al salir de la celda. Una celda vacía vale cero y la columna queda disponible para la próxima carga.
+Es el primer pedido de la jornada. Hacé clic en la lista para abrir el editor. **No usar** lo deja en gris, fuera de los totales, el cálculo de tueste y el fraccionado. **Usar** vuelve a incluir el pedido con los renglones guardados.
+
+**Usar plantilla** reemplaza los renglones con los kilos guardados en **Pedidos y stock → Stock tostador** y conserva el estado de uso del pedido. Al abrir una nueva jornada o usar **Reiniciar producción**, el pedido se carga desde la plantilla y queda habilitado. **Regenerar** usa el pedido tal como está guardado para recalcular el plan de tueste.

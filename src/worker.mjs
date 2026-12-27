@@ -33,7 +33,6 @@ function hasMissingLot({planning, orders, roastPlan, portioningStock, portioning
 
 async function openSession(db, date, previous, reset = false) {
   const base = previous ? (await loadSession(db, previous)).snapshot : initialData;
-  if (reset) base.products = base.products.map(product => ({...product, target: 0}));
   const current = normalizeSession(startProduction(base, date));
   const next = {id: (previous?.id ?? 0) + 1, date, openedAt: new Date().toISOString()};
   const guard = 'EXISTS (SELECT 1 FROM jornadas WHERE id = ? AND registros_preparados = 0)';
@@ -57,7 +56,7 @@ async function openSession(db, date, previous, reset = false) {
     } else {
       finish.push(
         db.prepare(`UPDATE jornadas SET cierre = ? WHERE id = ? AND ${guard}`).bind(next.openedAt, previous.id, next.id),
-        db.prepare(`UPDATE pedidos SET estado = 'resuelto' WHERE jornada_id = ? AND ${guard}`).bind(previous.id, next.id),
+        db.prepare(`UPDATE pedidos SET estado = 'resuelto' WHERE jornada_id = ? AND estado <> 'inhabilitado' AND ${guard}`).bind(previous.id, next.id),
         db.prepare(`UPDATE tuestes SET estado = 'realizado' WHERE jornada_id = ? AND ${guard}`).bind(previous.id, next.id),
         db.prepare(`UPDATE fraccionado SET estado = 'realizado' WHERE renglon_id IN (
           SELECT r.id FROM renglones_pedido r JOIN pedidos p ON p.id = r.pedido_id WHERE p.jornada_id = ?

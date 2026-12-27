@@ -7,7 +7,7 @@ Diseño para Cloudflare D1. La jornada agrupa el trabajo del día. Los registros
 - `jornadas` guarda ID, fecha de Buenos Aires, apertura, cierre y revisión. Puede guardar en JSON los ajustes temporales de planificación.
 - **Cambio de fecha.** Al abrir la siguiente jornada, guardar la anterior tal como quedó. Los pedidos pasan a resueltos y el tueste y el fraccionado a realizados. Los estados son internos y el cierre es automático.
 - **Falta de lote.** Si a una producción del día le falta el número de lote, descartar la jornada completa al cambiar de fecha. Los tipos de lote sin uso pueden quedar vacíos.
-- **Reiniciar producción** descarta el trabajo actual y vuelve a cero sin generar historial. Se conservan la configuración y las jornadas anteriores.
+- **Reiniciar producción** descarta el trabajo actual sin generar historial. La nueva jornada abre con **Stock tostador** habilitado y cargado desde la plantilla.
 - **Historial** permite editar jornadas anteriores desde la app. Una corrección se guarda en esa jornada, con sus valores históricos.
 
 ## Configuración y lotes

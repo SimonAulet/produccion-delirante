@@ -299,7 +299,11 @@ export function validate(s) {
   });
   const orderProducts = validateOrderProducts(Object.hasOwn(s, 'orderProducts')
     ? s.orderProducts : initialOrderProducts(products, s.fractionatedProducts), products, productIds);
-  return {sourceDate, destinations, origins, products, lots, orderProducts};
+  const planning = {sourceDate, destinations, origins, products, lots, orderProducts};
+  if (Object.hasOwn(s, 'roasterStockOrder')) {
+    planning.roasterStockOrder = validateRoasterStockOrder(s.roasterStockOrder, planning);
+  }
+  return planning;
 }
 
 export function productLots(planning) {
@@ -320,16 +324,26 @@ function ordersFromGrid(planning) {
   }));
 }
 
-function roasterStockLines({products}) {
-  return products.flatMap(({id, name, target}) => target > 0 ? [{productId: id, name, quantity: target}] : []);
+export function generateRoasterStockOrder({products, orderProducts}) {
+  const bulk = new Map(orderProducts.filter(({kind}) => kind === 'bulk').map(product => [product.ingredientId, product]));
+  const lines = products.filter(({target}) => target > 0).map(({id: ingredientId, target: quantity}) => {
+    const {id: productId, name} = bulk.get(ingredientId);
+    return {productId, kind: 'bulk', ingredientId, name, weight: 1, quantity};
+  });
+  return {enabled: true, lines};
+}
+
+export function roasterStockQuantities({products, roasterStockOrder}) {
+  if (!roasterStockOrder) return new Map(products.map(({id, target}) => [id, target]));
+  if (!roasterStockOrder.enabled) return new Map();
+  return productQuantities(roasterStockOrder.lines.filter(({kind}) => kind !== 'other')
+    .map(line => ({productId: line.ingredientId, quantity: orderLineWeight(line)})));
 }
 
 export function suggestOrderPrint(planning, orders) {
-  const stock = roasterStockLines(planning).map(({name, quantity}) => ({name, quantity, unit: 'kg'}));
-  const tickets = orders.map(({name, lines}) => ({
+  return ordersWithRoasterStock(planning, orders).map(({name, lines}) => ({
     name, lines: lines.map(({name, quantity, kind}) => ({name, quantity, unit: kind === 'bulk' ? 'kg' : 'un.'})),
   }));
-  return stock.length ? [{name: roasterStockName, lines: stock}, ...tickets] : tickets;
 }
 
 export function validateOrderPrint(tickets) {
@@ -421,6 +435,12 @@ export function validateOrders(orders, planning) {
     if (!Number.isFinite(total)) throw new Error(`${name}: la cantidad total supera el rango de cálculo.`);
     return {...orderIdentity, name, lines: validLines, ...(wholesale === undefined ? {} : {wholesale: validateWholesaleReference(wholesale ?? {})})};
   });
+}
+
+function validateRoasterStockOrder(order, planning) {
+  if (typeof order?.enabled !== 'boolean') throw new Error('El estado de Stock tostador no es válido.');
+  const [{lines}] = validateOrders([{name: roasterStockName, lines: order.lines}], planning);
+  return {enabled: order.enabled, lines};
 }
 
 export function orderLineWeight({kind, weight = 1, quantity}) {
@@ -515,14 +535,14 @@ export function rebuildOrderGrid(planning, orders) {
   };
 }
 
-function portioningOrderList(planning, orders) {
-  const lines = roasterStockLines(planning);
+function ordersWithRoasterStock(planning, orders) {
+  const {enabled, lines} = planning.roasterStockOrder ?? generateRoasterStockOrder(planning);
   // El pedido de reposición tiene su propia identidad, aunque un cliente use el mismo nombre.
-  return lines.length ? [{name: roasterStockName, key: null, lines}, ...orders] : orders;
+  return enabled && lines.length ? [{name: roasterStockName, key: null, lines}, ...orders] : orders;
 }
 
 export function portioningOrders(planning, orders) {
-  const list = portioningOrderList(planning, orders);
+  const list = ordersWithRoasterStock(planning, orders);
   const {products} = rebuildOrderGrid(planning, list);
   return list.map(({name, key = name}, index) => ({
     name, key,
@@ -555,7 +575,7 @@ export function renamePortioningStockLot(settings, productId, previous, replacem
 }
 
 function portioningStockDemand(planning, orders) {
-  return portioningOrderList(planning, orders).map(({name, key = name, lines}) => {
+  return ordersWithRoasterStock(planning, orders).map(({name, key = name, lines}) => {
     const demand = new Map();
     for (const line of lines) {
       if (line.kind === 'other') continue;
@@ -709,8 +729,9 @@ export function allocatePortioningStock(planning, orders, settings, day, invento
       const left = new Map(demand.get(id));
       const total = stockPortionWeight(Array.from(left, ([unit, quantity]) => ({unit, quantity})));
       // El saldo sin lote puede quedar en el tostador sin asignarse a un pedido de cliente.
-      const undated = key === null ? Math.min(total, Math.max(0, undatedCurrentStock(product))) : 0;
-      if (undated) left.set(0, subtractWeight(total, undated));
+      const bulk = left.get(0) ?? 0;
+      const undated = key === null ? Math.min(bulk, Math.max(0, undatedCurrentStock(product))) : 0;
+      if (undated) left.set(0, subtractWeight(bulk, undated));
       const portions = Array.from(left, ([unit, quantity]) => ({unit, quantity}))
         .filter(({quantity}) => quantity > 0).sort((a, b) => b.unit - a.unit);
       const line = {id, name: product.name, total, undated, demand: portions, left, number: lot.number, lots: []};
@@ -756,7 +777,7 @@ export function allocatePortioningStock(planning, orders, settings, day, invento
 }
 
 export function portioningBlendTotals(planning, orders) {
-  return productLots(rebuildOrderGrid(planning, portioningOrderList(planning, orders))).flatMap(({product, lot}) => {
+  return productLots(rebuildOrderGrid(planning, ordersWithRoasterStock(planning, orders))).flatMap(({product, lot}) => {
     if (!product.components) return [];
     const {id, name, orders: weights} = product;
     return [{id, name, lot, total: weights.reduce((sum, weight) => sum + weight, 0)}];
@@ -1014,11 +1035,13 @@ export function portioningLabels(tickets, {minimum, maximum, selections}) {
   }));
 }
 
-function productionBalances({products}) {
+function productionBalances(planning) {
+  const {products} = planning;
+  const roasterStock = roasterStockQuantities(planning);
   const blendNeeds = new Map();
-  const direct = products.map(({orders, target, stock}) => {
+  const direct = products.map(({id, orders, stock}) => {
     const ordered = orders.reduce((sum, order) => sum + order, 0);
-    const required = ordered + target;
+    const required = ordered + (roasterStock.get(id) ?? 0);
     if (!Number.isFinite(required - stock)) throw new Error('Las cantidades superan el rango de cálculo.');
     return {orders: ordered, direct: required};
   });
@@ -1273,7 +1296,9 @@ export function resetLots(lots, date) {
 }
 
 export function startProduction(previous, date) {
-  const planning = rebuildOrderGrid(validate(previous), []);
+  const {roasterStockOrder, ...template} = previous;
+  const planning = rebuildOrderGrid(validate(template), []);
+  planning.roasterStockOrder = generateRoasterStockOrder(planning);
   planning.products = planning.products.map(({stockLots, ...product}) => ({...product, stock: 0}));
   planning.lots = resetLots(planning.lots, date);
   const calculation = calculateRoast(planning);

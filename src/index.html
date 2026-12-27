@@ -146,8 +146,12 @@
 </dialog>
 <dialog id="order-dialog" aria-labelledby="order-title">
   <form method="dialog" id="order-form">
-    <h2 id="order-title">Cargar pedido</h2>
+    <div class="order-dialog-header">
+      <h2 id="order-title">Cargar pedido</h2>
+      <button type="button" id="use-roaster-stock-template" hidden>Usar plantilla</button>
+    </div>
     <div class="order-dialog-body">
+      <p id="roaster-stock-inactive" hidden>Este pedido está deshabilitado.</p>
       <div id="order-name-field">
         <label for="order-name">Nombre del pedido</label>
         <input id="order-name" maxlength="100" required autocomplete="off">
@@ -164,7 +168,10 @@
       <p id="order-error" role="alert"></p>
       <div class="order-dialog-actions">
         <button type="button" id="add-order-line">+ Agregar renglón</button>
-        <div class="actions"><button type="button" id="cancel-order">Cancelar</button><button id="submit-order" class="primary" type="submit">Agregar pedido</button></div>
+        <div class="order-dialog-save-actions">
+          <button type="button" id="toggle-roaster-stock" hidden>No usar</button>
+          <div class="actions"><button type="button" id="cancel-order">Cancelar</button><button id="submit-order" class="primary" type="submit">Agregar pedido</button></div>
+        </div>
       </div>
     </div>
   </form>

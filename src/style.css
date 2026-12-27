@@ -187,6 +187,7 @@ html { scroll-padding-top: 120px; }
   border-radius: 0;
 }
 .order-row:focus-visible { outline-offset: -3px; }
+.order-row-inactive { color: #526477; background: #f1f4f6; }
 .order-list > li + li { border-top: 1px solid #e9eef2; }
 .order-row span { overflow-wrap: anywhere; }
 .order-row strong { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -294,7 +295,8 @@ button.order-row::after {
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: min(510px, calc(100dvh - 26px));
 }
-#order-title { margin: 0; padding: 22px 24px 16px; }
+.order-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 22px 24px 16px; }
+#order-title { margin: 0; }
 .order-dialog-body { overflow-y: auto; padding: 0 24px 14px; }
 .order-dialog-body label { margin-top: 0; }
 .order-dialog-body input { margin-top: 0; padding: 9px 10px; min-width: 0; }
@@ -345,7 +347,9 @@ button.order-row::after {
 #order-error { margin: 0 0 10px; color: #a22d19; font-size: .875rem; }
 #order-error:empty { margin: 0; }
 .order-dialog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.order-dialog-actions .actions { margin: 0 0 0 auto; }
+.order-dialog-save-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.order-dialog-save-actions:has(#toggle-roaster-stock:not([hidden])) { flex-basis: 100%; justify-content: space-between; }
+.order-dialog-save-actions .actions { margin: 0; }
 
 .roast-status {
   margin-bottom: 18px;
@@ -772,7 +776,7 @@ button.order-row::after {
   .production-summary .card { padding: 8px 12px; }
   .production-summary strong { margin-top: 3px; font-size: 1.3rem; }
   .roast-cards { padding-inline: 16px; }
-  .order-row, .order-list-empty, #order-title, .order-dialog-body, .order-dialog-footer { padding-inline: 16px; }
+  .order-row, .order-list-empty, .order-dialog-header, .order-dialog-body, .order-dialog-footer { padding-inline: 16px; }
   .stock-order-form .order-line-labels, .stock-order-line {
     grid-template-columns: minmax(0, 1.25fr) minmax(108px, 1.2fr) minmax(42px, .8fr) minmax(52px, .7fr) 20px;
     gap: 4px;

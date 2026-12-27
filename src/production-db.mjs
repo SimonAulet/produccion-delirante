@@ -1,5 +1,5 @@
 import {
-  allocateFraccionado, productLots, rebuildOrderGrid, restorePlanning, undatedCurrentStock,
+  allocateFraccionado, generateRoasterStockOrder, productLots, rebuildOrderGrid, restorePlanning, undatedCurrentStock,
 } from './model.mjs';
 
 export const sessionFields = 'id, fecha AS date, inicio AS openedAt, cierre AS closedAt, revision, registros_preparados AS prepared, planificacion AS snapshot';
@@ -8,12 +8,8 @@ export const latestSession = db => db.prepare(`SELECT ${sessionFields} FROM jorn
 const selectDay = db => db.prepare(`SELECT ${sessionFields} FROM jornadas WHERE id = ?`);
 
 function orderData(orders, planning) {
-  const reposicion = planning.products.flatMap(({id: ingredientId, target}) => {
-    if (target <= 0) return [];
-    const product = planning.orderProducts.find(entry => entry.kind === 'bulk' && entry.ingredientId === ingredientId);
-    return [{productId: product.id, kind: 'bulk', name: product.name, ingredientId, weight: 1, quantity: target}];
-  });
-  const all = reposicion.length ? [{key: 'reposicion', name: 'Stock tostador', lines: reposicion}, ...orders] : orders;
+  const reposicion = planning.roasterStockOrder ?? generateRoasterStockOrder(planning);
+  const all = [{key: 'reposicion', name: 'Stock tostador', ...reposicion}, ...orders];
   return all.map(({key, lines, ...order}, position) => ({
     ...order, position, key: key ?? `pedido-${position}`,
     lines: lines.map((line, index) => ({...line, key: line.key ?? `renglon-${index}`, position: index})),
@@ -28,7 +24,8 @@ export function normalizeSession(snapshot) {
 }
 
 export function storedSnapshot({planning, orders, ...rest}) {
-  return JSON.stringify({...planning, ...rest});
+  const {roasterStockOrder, ...configuration} = planning;
+  return JSON.stringify({...configuration, ...rest});
 }
 
 export async function applyLotCorrections(db, snapshot, day) {
@@ -63,17 +60,19 @@ export async function applyLotCorrections(db, snapshot, day) {
 export async function loadSession(db, row) {
   const snapshot = await applyLotCorrections(db, JSON.parse(row.snapshot), row.date);
   if (!row.prepared) return {...row, snapshot};
-  const {results} = await db.prepare(`SELECT p.clave AS pedido_clave, p.nombre AS pedido_nombre, p.datos_externos,
+  const {results} = await db.prepare(`SELECT p.clave AS pedido_clave, p.nombre AS pedido_nombre, p.datos_externos, p.reposicion, p.estado,
     r.clave, r.producto_referencia, r.nombre_producto, r.cafe_blend_id, r.cantidad, r.unidad, r.peso_unitario_kg
     FROM pedidos p LEFT JOIN renglones_pedido r ON r.pedido_id = p.id
-    WHERE p.jornada_id = ? AND p.reposicion = 0 ORDER BY p.posicion, r.posicion`).bind(row.id).all();
+    WHERE p.jornada_id = ? ORDER BY p.posicion, r.posicion`).bind(row.id).all();
   const orders = new Map();
+  let roasterStockOrder;
   for (const entry of results) {
     let order = orders.get(entry.pedido_clave);
     if (!order) {
       order = {key: entry.pedido_clave, name: entry.pedido_nombre, lines: []};
       if (entry.datos_externos) order.wholesale = JSON.parse(entry.datos_externos);
       orders.set(order.key, order);
+      if (entry.reposicion) roasterStockOrder = {enabled: entry.estado !== 'inhabilitado', lines: order.lines};
     }
     if (entry.clave === null) continue;
     const line = {key: entry.clave, productId: entry.producto_referencia, name: entry.nombre_producto, quantity: entry.cantidad};
@@ -84,6 +83,8 @@ export async function loadSession(db, row) {
     });
     order.lines.push(line);
   }
+  orders.delete('reposicion');
+  if (roasterStockOrder) snapshot.roasterStockOrder = roasterStockOrder;
   const pedidos = [...orders.values()];
   return {...row, snapshot: {...rebuildOrderGrid(snapshot, pedidos), orders: pedidos, totalsStale: false}};
 }
@@ -188,8 +189,9 @@ function productionRows(current, date) {
 function portioningRows(orders, {allocation, byProduct}, date, resolve) {
   const blends = new Map(allocation.blends.map(blend => [blend.id, blend]));
   const portions = new Map();
+  const demandOrders = orders.filter(order => order.key !== 'reposicion' || (order.enabled && order.lines.length));
   for (const [index, ticket] of allocation.tickets.entries()) {
-    const order = orders[index];
+    const order = demandOrders[index];
     if (!order) continue;
     for (const line of ticket.lines) {
       const source = byProduct.get(line.id).lot;
@@ -331,7 +333,8 @@ export async function productionStatements(db, row, current, {guard, params, upd
   write(`INSERT INTO pedidos (jornada_id, clave, posicion, fecha, nombre, destinatario_id, reposicion, estado, datos_externos)
     SELECT ?, value ->> '$.key', value ->> '$.position', coalesce(value ->> '$.wholesale.date', ?), value ->> '$.name',
       (SELECT min(id) FROM destinatarios WHERE tipo = CASE WHEN value -> '$.wholesale' IS NULL THEN 'interno' ELSE 'mayorista' END
-        AND value ->> '$.key' <> 'reposicion'), value ->> '$.key' = 'reposicion', ?, value ->> '$.wholesale'
+        AND value ->> '$.key' <> 'reposicion'), value ->> '$.key' = 'reposicion',
+      CASE WHEN value ->> '$.enabled' = 0 THEN 'inhabilitado' ELSE ? END, value ->> '$.wholesale'
     FROM json_each(?) WHERE @guard ON CONFLICT (jornada_id, clave) DO UPDATE SET
       posicion = excluded.posicion, fecha = excluded.fecha, nombre = excluded.nombre,
       estado = excluded.estado, datos_externos = excluded.datos_externos`,

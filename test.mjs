@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,orderLineWeight,orderBalances,rebuildOrderGrid,suggestOrderPrint,addCurrentStock,replaceCurrentStock,productLots,productionDate,startProduction} from './src/model.mjs';
-import {portioningOrders, portioningBlendTotals, portioningBlendRemainder, portioningLabels, validatePortioningPrint} from './src/model.mjs';
+import {generateRoasterStockOrder, portioningOrders, portioningBlendTotals, portioningBlendRemainder, portioningLabels, validatePortioningPrint} from './src/model.mjs';
 import {addRoastBatches, setRoastChoice, wholesaleLineQuantity} from './src/model.mjs';
 import {allocatePortioningStock, portioningStockFromLot, stockPortionWeight, updatePortioningStock} from './src/model.mjs';
 import {editCurrentStockEntry, renamePortioningStockLot, undatedCurrentStock} from './src/model.mjs';
@@ -391,6 +391,25 @@ const reopenedRestock = restorePlanning(JSON.parse(JSON.stringify({
 assert.deepEqual(reopenedRestock.portioningStock, manualRestock);
 assert.deepEqual(restock(reopenedRestock.planning, reopenedRestock.orders, reopenedRestock.portioningStock)
   .tickets.map(ticket => assignedStockKg(ticket.lines[0])), [[], [5]]);
+
+const restockTemplate = generateRoasterStockOrder(roasterPlanning);
+const blendBag = roasterPlanning.orderProducts.find(product => product.ingredientId === 1 && product.weight === 0.25);
+const editedRestock = {...rebuildOrderGrid(roasterPlanning, []), roasterStockOrder: {
+  enabled: true,
+  lines: [{...restockTemplate.lines[0], quantity: 5}, {...blendBag, productId: blendBag.id, quantity: 4}],
+}};
+assert.equal(orderBalances(editedRestock).find((_, index) => editedRestock.products[index].id === 1).direct, 6);
+assert.equal(restock(editedRestock).tickets[0].lines[0].total, 6);
+const undatedEditedRestock = restock(replaceCurrentStock(editedRestock, [{productId: 1, quantity: 6}]));
+assert.equal(undatedEditedRestock.tickets[0].lines[0].undated, 5);
+assert.equal(undatedEditedRestock.tickets[0].lines[0].left.get(0.25), 4);
+const inactiveRestock = {...editedRestock, roasterStockOrder: {...editedRestock.roasterStockOrder, enabled: false}, orders: [customerBlend]};
+const inactiveBackup = restorePlanning(JSON.parse(JSON.stringify(inactiveRestock)));
+assert.equal(inactiveBackup.planning.roasterStockOrder.enabled, false);
+assert.deepEqual(inactiveBackup.planning.roasterStockOrder.lines.map(({quantity}) => quantity), [5, 4]);
+assert.deepEqual(restock(inactiveBackup.planning, inactiveBackup.orders).tickets.map(({lines}) => lines[0].total), [5]);
+assert.deepEqual(inactiveBackup.orderPrint, suggestOrderPrint(roasterPlanning, inactiveBackup.orders).slice(1));
+assert.deepEqual(startProduction(inactiveRestock, '2026-12-21').roasterStockOrder, restockTemplate);
 
 const [labelGroup] = portioningLabels([{name: 'Lalero', lines: [
   {id: 1, name: 'Blend Delirante', quantity: 11},

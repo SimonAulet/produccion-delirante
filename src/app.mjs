@@ -1,4 +1,4 @@
-import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, setRoastChoice, addRoastBatches, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, validateOrderPrint, orderLineWeight, rebuildOrderGrid, suggestOrderPrint, replaceCurrentStock, editCurrentStockEntry, undatedCurrentStock, renamePortioningStockLot, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, syncBulkProducts, portioningOrders, portioningBlendRemainder, validatePortioningBlends, portioningLabels, validatePortioningPrint, availableOrderProducts, wholesaleProductMatches, wholesaleLineQuantity, allocateFraccionado, validatePortioningStock, portioningStockFromLot, stockPortionWeight, updatePortioningStock, validateBlendComponentStock, updateBlendComponentStock, retainPortioningOrderStock, renameBlendComponentStockLot} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, setRoastChoice, addRoastBatches, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, validateOrderPrint, orderLineWeight, rebuildOrderGrid, suggestOrderPrint, replaceCurrentStock, editCurrentStockEntry, undatedCurrentStock, renamePortioningStockLot, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, syncBulkProducts, portioningOrders, portioningBlendRemainder, validatePortioningBlends, portioningLabels, validatePortioningPrint, availableOrderProducts, wholesaleProductMatches, wholesaleLineQuantity, allocateFraccionado, validatePortioningStock, portioningStockFromLot, stockPortionWeight, updatePortioningStock, validateBlendComponentStock, updateBlendComponentStock, retainPortioningOrderStock, renameBlendComponentStockLot, generateRoasterStockOrder, roasterStockQuantities} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
@@ -82,6 +82,7 @@ function applySession({snapshot, ...metadata}) {
   $('#restart-production').hidden = archived;
   $('[data-tab="wholesale"]').hidden = archived || !session.wholesaleEnabled;
   state = rebuildOrderGrid(state, orders);
+  state.roasterStockOrder ??= generateRoasterStockOrder(state);
   dirty = false;
   draft = structuredClone(state);
 }
@@ -173,10 +174,6 @@ function orderWeight(order) {
   return order.lines.reduce((sum, line) => sum + orderLineWeight(line), 0);
 }
 
-function roasterStockKg() {
-  return state.products.reduce((sum, {target}) => sum + target, 0);
-}
-
 function orderLineQuantity({quantity, kind}) {
   return `${preciseKg.format(quantity)} ${kind === 'bulk' ? 'kg' : quantity === 1 ? 'unidad' : 'unidades'}`;
 }
@@ -215,9 +212,10 @@ function refreshSummary() {
     return;
   }
   if (!inOrders) return;
-  const orderedKg = orders.reduce((sum, order) => sum + orderWeight(order), roasterStockKg());
+  const restock = state.roasterStockOrder;
+  const orderedKg = orders.reduce((sum, order) => sum + orderWeight(order), restock.enabled ? orderWeight(restock) : 0);
   const stockKg = state.products.reduce((sum, {stock}) => sum + stock, 0);
-  $('#summary-count').textContent = fmt(orders.length + 1);
+  $('#summary-count').textContent = fmt(orders.length + Number(restock.enabled));
   $('#summary-orders').textContent = orderKg.format(orderedKg);
   $('#summary-stock').textContent = fmt(stockKg);
   $('#summary-roast').textContent = liveRoast ? fmt(liveRoast.totals.roasted) : '—';
@@ -522,6 +520,7 @@ $('#wholesale-registry-form').onsubmit = e => {
 };
 
 function ordersView() {
+  const restock = state.roasterStockOrder;
   return `<section class="panel order-overview" aria-labelledby="orders-heading">
     <div class="panel-head panel-head-stacked">
       <div class="panel-head-row">
@@ -539,8 +538,8 @@ function ordersView() {
       </div>
     </div>
     <ul class="order-list" role="list">
-      <li><button id="edit-roaster-stock" type="button" class="order-row">
-        <span>Stock tostador</span><strong id="roaster-stock-order-weight">${orderKg.format(roasterStockKg())} kg</strong>
+      <li><button id="edit-roaster-stock" type="button" aria-haspopup="dialog" class="order-row${restock.enabled ? '' : ' order-row-inactive'}">
+        <span>Stock tostador${restock.enabled ? '' : ' · No se usa'}</span><strong id="roaster-stock-order-weight">${orderKg.format(orderWeight(restock))} kg</strong>
       </button></li>
       ${orders.map(orderRow).join('')}
     </ul>
@@ -1250,7 +1249,8 @@ function gridProducts(products = state.products) {
 
 function orderGrid() {
   const products = gridProducts();
-  const balances = orderBalances({products});
+  const balances = orderBalances({...state, products});
+  const restock = roasterStockQuantities(state);
   const destinations = state.destinations.map(name => `<th scope="col">${esc(name)}</th>`).join('');
   const balanceRows = products.map((p, i) => `<tr>
     <th scope="row"><span title="${esc(p.name)}">${esc(p.name)}</span></th>
@@ -1262,7 +1262,7 @@ function orderGrid() {
   </tr>`).join('');
   const orderRows = products.map(p => `<tr>
     <th class="orders-product" scope="row"><span title="${esc(p.name)}">${esc(p.name)}</span></th>
-    <td>${fmt(p.target)}</td>
+    <td>${fmt(restock.get(p.id) ?? 0)}</td>
     ${p.orders.map(value => `<td>${fmt(value)}</td>`).join('')}
   </tr>`).join('');
   return `
@@ -1347,7 +1347,7 @@ function stockView() {
   </tr>`).join('');
   return `<section class="panel stock-panel" aria-labelledby="stock-heading">
     <div class="panel-head">
-      <div><h2 id="stock-heading">Stock tostador</h2><p>Primer pedido de la jornada. Los kg se guardan al salir de cada celda y pasan a la jornada siguiente.</p></div>
+      <div><h2 id="stock-heading">Stock tostador</h2><p>Estos kg se guardan al salir de cada celda. Se cargan al usar la plantilla, reiniciar producción o abrir una nueva jornada.</p></div>
     </div>
     ${rows ? `<div class="table-wrap"><table>
       <thead><tr><th>Café o blend</th><th>Kg</th></tr></thead>
@@ -1840,16 +1840,18 @@ function historyView() {
 function historyDetails({snapshot}) {
   const {planning, orders: archivedOrders, roastPlan: archivedPlan} = restorePlanning(snapshot);
   const coffees = new Map(planning.origins.map(coffee => [coffee.id, coffee.name]));
-  const orderEntries = archivedOrders.map(order => `<details>
-    <summary>${esc(order.name)} · ${orderKg.format(orderWeight(order))} kg</summary>
+  const restock = planning.roasterStockOrder ?? generateRoasterStockOrder(planning);
+  const restockQuantities = roasterStockQuantities(planning);
+  const orderEntries = [{name: 'Stock tostador', ...restock}, ...archivedOrders].map(order => `<details>
+    <summary>${esc(order.name)} · ${orderKg.format(orderWeight(order))} kg${order.enabled === false ? ' · No se usa' : ''}</summary>
     ${order.wholesale ? `<dl class="wholesale-metadata">${wholesaleMetadata(order.wholesale)}</dl>` : ''}
     <ul>${order.lines.map(line => `<li>${esc(line.name)} · ${orderLineQuantity(line)}</li>`).join('')}</ul>
   </details>`).join('');
-  return `<h3>Pedidos</h3>${orderEntries || '<p>Sin pedidos.</p>'}
+  return `<h3>Pedidos</h3>${orderEntries}
     <h3>Stock por café o blend</h3>
     <div class="table-wrap"><table>
       <thead><tr><th>Café o blend</th><th>Stock inicial · kg</th><th>Stock tostador · kg</th></tr></thead>
-      <tbody>${gridProducts(planning.products).map(({name, stock, target}) => `<tr><td>${esc(name)}</td><td>${fmt(stock)}</td><td>${fmt(target)}</td></tr>`).join('')}</tbody>
+      <tbody>${gridProducts(planning.products).map(({id, name, stock}) => `<tr><td>${esc(name)}</td><td>${fmt(stock)}</td><td>${fmt(restockQuantities.get(id) ?? 0)}</td></tr>`).join('')}</tbody>
     </table></div>
     <h3>Lotes</h3>
     <ul>${planning.lots.map(({name, number, date}) => `<li>${esc(name)} · ${esc(number || 'Sin número')}${date ? ` · ${esc(date)}` : ''}</li>`).join('')}</ul>
@@ -1987,21 +1989,6 @@ function refreshNavigation() {
     b.dataset.stale = String(stale);
     if (stale) b.setAttribute('aria-label', `${b.textContent.trim()}, desactualizado`);
     else b.removeAttribute('aria-label');
-  });
-}
-
-function refreshGrid() {
-  refreshSummary();
-  refreshNavigation();
-  if (tab !== 'pedidos') return;
-  const stockKg = roasterStockKg();
-  $('#roaster-stock-order-weight').textContent = `${orderKg.format(stockKg)} kg`;
-  const balances = orderBalances({products: gridProducts()});
-  balances.forEach(({direct, blends, need, surplus}, index) => {
-    $(`#direct-${index}`).textContent = fmt(direct);
-    $(`#blends-${index}`).textContent = fmt(blends);
-    $(`#need-${index}`).textContent = fmt(need);
-    $(`#surplus-${index}`).textContent = surplus ? fmt(surplus) : '—';
   });
 }
 
@@ -2221,7 +2208,8 @@ $('#content').addEventListener('focusout', e => {
     commitGrid(next);
     el.value = decimalText(el.value);
     el.defaultValue = el.value;
-    refreshGrid();
+    refreshSummary();
+    refreshNavigation();
   });
 });
 
@@ -2394,7 +2382,8 @@ function confirmProductRemoval(product) {
     notice(`Reasigná o quitá «${fractionated.name || 'el producto nuevo'}» desde Productos antes de eliminar ${product.name}.`);
     return false;
   }
-  const order = orders.find(({lines}) => lines.some(({ingredientId}) => ingredientId === product.id));
+  const allOrders = [{name: 'Stock tostador', ...state.roasterStockOrder}, ...orders];
+  const order = allOrders.find(({lines}) => lines.some(({ingredientId}) => ingredientId === product.id));
   if (order) {
     notice(`Quitá ${product.name} del pedido «${order.name}» antes de eliminarlo.`);
     return false;
@@ -2680,8 +2669,7 @@ $('#content').addEventListener('click', async e => {
     } else if (b.id === 'load-stock') {
       openOrderDialog({stock: true});
     } else if (b.id === 'edit-roaster-stock') {
-      go('target');
-      if (tab === 'target') $('#content input[data-row="0"]')?.focus();
+      openOrderDialog({index: 'reposicion'});
     } else if (b.id === 'clear-stock') {
       commitGrid(replaceCurrentStock(state, []), 'Stock inicial vaciado');
       notice();
@@ -2724,7 +2712,7 @@ let orderLineId = 0;
 let selectedOrder = null;
 let loadingStock = false;
 
-function renderOrderDetail({name, metadata, lines, editable = false, emptyText = 'Este pedido está vacío.'}) {
+function renderOrderDetail({name, metadata, lines, editable = false}) {
   $('#order-detail-title').textContent = name;
   const wholesaleDetails = $('#order-detail-wholesale');
   wholesaleDetails.hidden = !metadata;
@@ -2734,7 +2722,6 @@ function renderOrderDetail({name, metadata, lines, editable = false, emptyText =
       ${mapping ? `<dd class="order-detail-mapping">${mapping}</dd>` : ''}</div>`
   ).join('');
   $('#order-detail-empty').hidden = lines.length > 0;
-  $('#order-detail-empty').textContent = emptyText;
   $('#order-detail-error').hidden = true;
   $('#edit-order').hidden = !editable;
   $('#delete-order').hidden = !editable;
@@ -2804,6 +2791,48 @@ $('#delete-order').onclick = () => {
   (nextRow ?? $('#load-order')).focus();
 };
 
+function saveRoasterStockOrder(order, message) {
+  const planning = validate({...state, roasterStockOrder: order});
+  calculateRoast(planning);
+  portioningStock = validatePortioningStock(portioningStock, orders, planning);
+  orderPrint = suggestOrderPrint(planning, orders);
+  state = planning;
+  roastPlanStale = true;
+  save(message);
+}
+
+function updateRoasterStockControls(roaster) {
+  const {enabled} = state.roasterStockOrder;
+  const toggle = $('#toggle-roaster-stock');
+  toggle.hidden = !roaster;
+  toggle.textContent = enabled ? 'No usar' : 'Usar';
+  $('#use-roaster-stock-template').hidden = !roaster;
+  $('#roaster-stock-inactive').hidden = !roaster || enabled;
+}
+
+function changeRoasterStockOrder(event) {
+  if (changingSession || selectedOrder !== 'reposicion') return;
+  const useTemplate = event.currentTarget.id === 'use-roaster-stock-template';
+  try {
+    const next = {...state.roasterStockOrder};
+    if (useTemplate) next.lines = generateRoasterStockOrder(state).lines;
+    else next.enabled = !next.enabled;
+    const status = next.enabled ? 'Stock tostador habilitado' : 'Stock tostador deshabilitado';
+    const message = useTemplate ? 'Plantilla de Stock tostador aplicada' : status;
+    saveRoasterStockOrder(next, message);
+    if (useTemplate) setOrderLines(state.roasterStockOrder.lines);
+    updateRoasterStockControls(true);
+    orderError.textContent = '';
+    notice();
+    render();
+  } catch (err) {
+    orderError.textContent = err.message;
+  }
+}
+
+$('#toggle-roaster-stock').onclick = changeRoasterStockOrder;
+$('#use-roaster-stock-template').onclick = changeRoasterStockOrder;
+
 function addOrderLine(line) {
   const id = ++orderLineId;
   const {name = '', quantity = null} = line ?? {};
@@ -2832,8 +2861,16 @@ function addOrderLine(line) {
   return search;
 }
 
+function setOrderLines(lines) {
+  orderLines.replaceChildren();
+  orderLineId = 0;
+  for (const line of lines) addOrderLine(line);
+  if (!lines.length) addOrderLine();
+}
+
 function openOrderDialog({index = null, stock = false} = {}) {
-  const order = index === null ? null : orders[index];
+  const roaster = index === 'reposicion';
+  const order = roaster ? state.roasterStockOrder : orders[index];
   if (stock && !state.products.length) return notice('Agregá cafés o blends en Configuración para actualizar el stock.');
   if (!stock && !order && !availableOrderProducts(state).length) {
     return notice('Agregá o activá un producto en Configuración → Productos para cargar un pedido.');
@@ -2845,23 +2882,22 @@ function openOrderDialog({index = null, stock = false} = {}) {
   form.classList.toggle('stock-order-form', stock);
   const name = $('#order-name');
   name.value = order?.name ?? '';
-  name.required = !stock;
-  $('#order-name-field').hidden = stock;
+  name.required = !stock && !roaster;
+  $('#order-name-field').hidden = stock || roaster;
   $('#stock-entry-hint').hidden = !stock;
+  updateRoasterStockControls(roaster);
   $('#order-product-label').textContent = stock ? 'Café' : 'Producto';
   $('#order-quantity-label').textContent = stock ? 'Peso (kg)' : 'Cantidad';
   $('#order-keys').textContent = stock
     ? 'Tab recorre café, fecha, lote y peso. Enter pasa del café al peso. Desde el peso, Tab o Enter abre el siguiente renglón.'
     : 'Escribí para buscar. Usá Tab para elegir la sugerencia y pasar a la cantidad. Después, Tab abre otro renglón.';
-  $('#order-title').textContent = stock ? 'Actualizar stock inicial' : order ? 'Editar pedido' : 'Cargar pedido';
+  $('#order-title').textContent = stock ? 'Actualizar stock inicial' : roaster ? 'Stock tostador' : order ? 'Editar pedido' : 'Cargar pedido';
   $('#submit-order').textContent = stock ? 'Guardar' : order ? 'Guardar pedido' : 'Agregar pedido';
-  orderLines.replaceChildren();
   orderError.textContent = '';
-  orderLineId = 0;
-  for (const line of order?.lines ?? []) addOrderLine(line);
-  if (!orderLines.children.length) addOrderLine();
+  setOrderLines(order?.lines ?? []);
   orderDialog.showModal();
-  (stock ? orderLines.querySelector('[data-order-product]') : name).focus();
+  const field = roaster && order.lines.length ? '[data-order-quantity]' : '[data-order-product]';
+  (stock || roaster ? orderLines.querySelector(field) : name).focus();
 }
 
 function orderMatches(search) {
@@ -3155,7 +3191,10 @@ orderLines.addEventListener('keydown', e => {
 $('#add-order-line').onclick = () => addOrderLine().focus();
 function cancelOrderEdit() {
   orderDialog.close();
-  if (selectedOrder !== null) showOrderDetail(selectedOrder);
+  if (selectedOrder === 'reposicion') {
+    selectedOrder = null;
+    $('#edit-roaster-stock').focus();
+  } else if (selectedOrder !== null) showOrderDetail(selectedOrder);
 }
 $('#cancel-order').onclick = cancelOrderEdit;
 orderDialog.addEventListener('cancel', e => {
@@ -3174,6 +3213,15 @@ $('#order-form').onsubmit = e => {
       notice();
       render();
       $('#load-stock').focus();
+      return;
+    }
+    if (selectedOrder === 'reposicion') {
+      saveRoasterStockOrder({...state.roasterStockOrder, lines}, 'Pedido guardado');
+      orderDialog.close();
+      selectedOrder = null;
+      notice();
+      render();
+      $('#edit-roaster-stock').focus();
       return;
     }
     const isNew = selectedOrder === null;
@@ -3233,6 +3281,7 @@ $('#file').onchange = async e => {
     if (!confirm('Importar reemplazará toda la planificación actual, incluidos los cambios sin guardar. ¿Continuar?')) return;
     ({planning: state, roastPlan, orders, orderPrint, roastPlanStale, roastLabels, roastProduction, portioningPrint, portioningBlends, portioningStock, blendComponentStock} = restored);
     state = rebuildOrderGrid(state, orders);
+    state.roasterStockOrder ??= generateRoasterStockOrder(state);
     save();
     dirty = false;
     draft = structuredClone(state);
@@ -3252,7 +3301,7 @@ $('#back-to-today').onclick = () => {
 };
 $('#restart-production').onclick = () => {
   const pending = dirty || hasInvalid() ? ' Se descartarán los cambios sin guardar del formulario abierto.' : '';
-  if (confirm(`Se descartará la jornada actual. Se vaciarán los pedidos, el stock y el plan de tueste. Los números de lote quedarán vacíos.${pending} ¿Reiniciar producción?`)) {
+  if (confirm(`Se descartará la jornada actual. Se cargará Stock tostador desde la plantilla y se calculará un nuevo plan de tueste. El stock inicial y los números de lote quedarán vacíos.${pending} ¿Reiniciar producción?`)) {
     void changeSession(true);
   }
 };
