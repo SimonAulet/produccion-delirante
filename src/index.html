@@ -42,14 +42,14 @@
       <button data-tab="order-print">Impresión</button>
       <button data-tab="wholesale" hidden>Portal Mayorista</button>
     </div>
+    <button data-tab="fraccionado">Fraccionado</button>
+    <div class="section-subnav" role="group" aria-label="Fraccionado">
+      <button data-tab="portioning-print">Impresión</button>
+    </div>
     <button data-tab="tueste">Tueste</button>
     <div class="section-subnav" role="group" aria-label="Tueste">
       <button data-tab="roast-lots">Lotes y fechas</button>
       <button data-tab="roast-labels">Impresión</button>
-    </div>
-    <button data-tab="fraccionado">Fraccionado</button>
-    <div class="section-subnav" role="group" aria-label="Fraccionado">
-      <button data-tab="portioning-print">Impresión</button>
     </div>
     <button data-tab="config">Configuración</button>
     <div class="section-subnav" role="group" aria-label="Configuración">
@@ -209,7 +209,7 @@
 </dialog>
 <dialog id="portioning-stock-dialog" aria-labelledby="portioning-stock-title">
   <form id="portioning-stock-form" method="dialog">
-    <h2 id="portioning-stock-title">Editar asignaciones de stock</h2>
+    <h2 id="portioning-stock-title" tabindex="-1">Editar asignaciones de stock</h2>
     <p id="portioning-stock-order"></p>
     <div id="portioning-stock-fields"></div>
     <p id="portioning-stock-error" role="alert" hidden></p>

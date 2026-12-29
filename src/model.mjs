@@ -645,6 +645,8 @@ export function validatePortioningStock(data = {}, orders, planning) {
   const items = new Set(demands.flatMap(({key, demand}) => [...demand.keys()].filter(id => products.has(id))
     .map(id => orderStockKey(key, id))));
   const valid = {automatic, overrides: validatePortioningAllocations(overrides, items, error)};
+  if (data.version !== 1) return {version: 2, automatic: false, overrides: valid.overrides};
+  valid.version = 1;
   if (retained === undefined) return valid;
   const groups = new Map();
   for (const {productId, basis, allocations} of retained) {
@@ -690,6 +692,7 @@ function retainPortioningStock(productId, basis, tickets, overrides) {
 export function updatePortioningStock(settings, allocation, order, productId, lots) {
   const overrides = [...settings.overrides.filter(entry => entry.order !== order || entry.productId !== productId),
     {order, productId, lots}];
+  if (settings.version === 2) return {...settings, overrides: overrides.filter(entry => entry.lots.length)};
   const retained = allocation.retained.filter(group => group.productId !== productId);
   if (settings.automatic) {
     retained.push(retainPortioningStock(productId, allocation.basis(productId), allocation.tickets, overrides));
@@ -712,6 +715,31 @@ function portioningInventory(planning, day) {
       ...lot, available: lot.quantity,
     })).sort((a, b) => a.date.localeCompare(b.date)),
   ]));
+}
+
+function assignPortioningStock(line, lot, requested, limit = lot.available) {
+  const portions = takeStockPortions(line.left, Math.min(lot.available, limit), requested);
+  if (!portions.length) return 0;
+  const used = stockPortionWeight(portions);
+  lot.available = Math.max(0, subtractWeight(lot.available, used));
+  const existing = line.lots.find(entry => stockLotKey(entry) === stockLotKey(lot));
+  if (existing) {
+    const units = new Map(existing.portions.map(({unit, quantity}) => [unit, quantity]));
+    for (const {unit, quantity} of portions) units.set(unit, (units.get(unit) ?? 0) + quantity);
+    existing.portions = Array.from(units, ([unit, quantity]) => ({unit, quantity}));
+  } else {
+    line.lots.push({date: lot.date, number: lot.number, portions});
+  }
+  return used;
+}
+
+function fillPortioningOrders(requests, lots, limit = Infinity) {
+  requests.sort((a, b) => Number(a.key === null) - Number(b.key === null) || b.line.total - a.line.total);
+  for (const {line} of requests) {
+    for (const lot of lots) {
+      if (lot.available && limit > 0) limit = subtractWeight(limit, assignPortioningStock(line, lot, line.demand, limit));
+    }
+  }
 }
 
 export function allocatePortioningStock(planning, orders, settings, day, inventory = portioningInventory(planning, day)) {
@@ -741,7 +769,7 @@ export function allocatePortioningStock(planning, orders, settings, day, invento
       const total = stockPortionWeight(Array.from(left, ([unit, quantity]) => ({unit, quantity})));
       // El saldo sin lote puede quedar en el tostador sin asignarse a un pedido de cliente.
       const bulk = left.get(0) ?? 0;
-      const undated = key === null ? Math.min(bulk, Math.max(0, undatedCurrentStock(product))) : 0;
+      const undated = key === null && settings.version !== 2 ? Math.min(bulk, Math.max(0, undatedCurrentStock(product))) : 0;
       if (undated) left.set(0, subtractWeight(bulk, undated));
       const portions = Array.from(left, ([unit, quantity]) => ({unit, quantity}))
         .filter(({quantity}) => quantity > 0).sort((a, b) => b.unit - a.unit);
@@ -752,13 +780,6 @@ export function allocatePortioningStock(planning, orders, settings, day, invento
     })};
   });
 
-  function assign(line, lot, requested) {
-    const portions = takeStockPortions(line.left, lot.available, requested);
-    if (!portions.length) return;
-    lot.available = Math.max(0, subtractWeight(lot.available, stockPortionWeight(portions)));
-    line.lots.push({date: lot.date, number: lot.number, portions});
-  }
-
   for (const [id, requests] of byProduct) {
     const lots = stock.get(id);
     if (!lots.length) continue;
@@ -766,7 +787,7 @@ export function allocatePortioningStock(planning, orders, settings, day, invento
     for (const {line, fixed} of requests) {
       for (const entry of fixed ?? []) {
         const lot = byLot.get(stockLotKey(entry));
-        if (lot) assign(line, lot, entry.portions);
+        if (lot) assignPortioningStock(line, lot, entry.portions);
       }
     }
     if (settings.automatic) {
@@ -774,14 +795,10 @@ export function allocatePortioningStock(planning, orders, settings, day, invento
         if (fixed) continue;
         for (const entry of held ?? []) {
           const lot = byLot.get(stockLotKey(entry));
-          if (lot) assign(line, lot, entry.portions);
+          if (lot) assignPortioningStock(line, lot, entry.portions);
         }
       }
-      requests.sort((a, b) => Number(a.key === null) - Number(b.key === null) || b.line.total - a.line.total);
-      for (const {line, fixed, held} of requests) {
-        if (fixed || held) continue;
-        for (const lot of lots) if (lot.available) assign(line, lot, line.demand);
-      }
+      fillPortioningOrders(requests.filter(({fixed, held}) => !fixed && !held), lots);
     }
   }
   return {tickets, stock, retained, basis};
@@ -862,8 +879,7 @@ function splitBlendStock(lots, limit) {
   return {used, extra};
 }
 
-export function allocateFraccionado(planning, orders, settings, blendLots, componentStock, day) {
-  const inventory = portioningInventory(planning, day);
+function blendPreparation(planning, orders, blendLots, tickets) {
   const ingredients = productLots(planning);
   const recipeCoffees = new Map(ingredients.filter(({product}) => product.coffeeId !== undefined)
     .map(entry => [entry.product.coffeeId, entry]));
@@ -874,20 +890,17 @@ export function allocateFraccionado(planning, orders, settings, blendLots, compo
   }
   const blends = portioningBlendTotals(planning, orders);
   const prepared = new Map();
-  if (blends.some(({total}) => total > 0)) {
-    const {tickets} = allocatePortioningStock(planning, orders, settings, day, inventory);
-    const blendIds = new Set(blends.map(({id}) => id));
-    for (const {lines} of tickets) {
-      for (const {id, undated, lots} of lines) {
-        if (blendIds.has(id)) {
-          const assigned = lots.reduce((sum, lot) => sum + stockPortionWeight(lot.portions), undated);
-          prepared.set(id, (prepared.get(id) ?? 0) + assigned);
-        }
+  const blendIds = new Set(blends.map(({id}) => id));
+  for (const {lines} of tickets) {
+    for (const {id, undated, lots} of lines) {
+      if (blendIds.has(id)) {
+        const assigned = lots.reduce((sum, lot) => sum + stockPortionWeight(lot.portions), undated);
+        prepared.set(id, (prepared.get(id) ?? 0) + assigned);
       }
     }
   }
   const recipes = new Map(planning.products.filter(({components}) => components).map(({id, components}) => [id, components]));
-  const work = blends.flatMap(blend => {
+  return blends.flatMap(blend => {
     const {id} = blend;
     const manual = (blendLots[id]?.lots ?? []).map((lot, index) => ({...lot, key: `manual:${index}`, index}));
     const total = Math.max(0, subtractWeight(blend.total, prepared.get(id) ?? 0));
@@ -899,6 +912,12 @@ export function allocateFraccionado(planning, orders, settings, blendLots, compo
     });
     return [{...blend, total, remainder, manual, components}];
   });
+}
+
+function allocateLegacyFraccionado(planning, orders, settings, blendLots, componentStock, day) {
+  const inventory = portioningInventory(planning, day);
+  const initial = allocatePortioningStock(planning, orders, settings, day, inventory);
+  const work = blendPreparation(planning, orders, blendLots, initial.tickets);
 
   function basis(id) {
     const product = planning.products.find(product => product.id === id);
@@ -963,12 +982,152 @@ export function allocateFraccionado(planning, orders, settings, blendLots, compo
         return {id, name, number, total, today, room, assigned};
       });
       const older = components.reduce((sum, {assigned}) => sum + totalBlendStock(assigned.filter(({date}) => date !== day)), 0);
-      const limit = row.weight * .15;
+      const limit = row.weight * blendOtherDatesLimit;
       return {...row, components, warning: row.key === 'day' && subtractWeight(older, limit) > 0 ? older / row.weight : 0};
     })};
   });
   return {...allocatePortioningStock(planning, orders, settings, day, inventory), blends: batches, blendBasis: basis,
-    componentStock: [...edits.values()]};
+    componentStock: [...edits.values()], legacy: true};
+}
+
+const blendOtherDatesLimit = .15;
+
+function olderBlendStock(component, day) {
+  return totalBlendStock(component.assigned.filter(({date}) => date !== day));
+}
+
+export function blendStockAddition(row, component, lot, day) {
+  if (lot.date === day) return Math.min(component.room, lot.available);
+  const quota = Math.max(0, subtractWeight(component.total * blendOtherDatesLimit, olderBlendStock(component, day)));
+  const older = row.components.reduce((total, entry) => total + olderBlendStock(entry, day), 0);
+  const margin = Math.max(0, subtractWeight(row.weight * blendOtherDatesLimit, older));
+  return Math.min(component.room, lot.available, quota || margin || component.room);
+}
+
+function allocateBlendComponent(component, lots, maximum, selected) {
+  const added = consumeBlendStock(lots, Math.min(component.room, maximum), selected);
+  if (!added.length) return 0;
+  component.assigned = combineBlendStock([...component.assigned, ...added]);
+  component.today = Math.max(0, subtractWeight(component.total, totalBlendStock(component.assigned)));
+  component.room = component.today;
+  return totalBlendStock(added);
+}
+
+function fillBlendFromStock(row, stock, day) {
+  let margin = Math.max(0, subtractWeight(row.weight * blendOtherDatesLimit,
+    row.components.reduce((sum, component) => sum + olderBlendStock(component, day), 0)));
+  for (const component of row.components) {
+    const quota = Math.max(0, subtractWeight(component.total * blendOtherDatesLimit, olderBlendStock(component, day)));
+    const older = (stock.get(component.id) ?? []).filter(({date}) => date !== day);
+    const added = allocateBlendComponent(component, older, Math.min(quota, margin));
+    margin = Math.max(0, subtractWeight(margin, added));
+  }
+  for (const component of row.components) {
+    const lots = stock.get(component.id) ?? [];
+    const added = allocateBlendComponent(component, lots.filter(({date}) => date !== day), margin);
+    margin = Math.max(0, subtractWeight(margin, added));
+    allocateBlendComponent(component, lots.filter(({date}) => date === day), component.room);
+  }
+}
+
+function portioningStockSummary(planning, allocation) {
+  const required = new Map();
+  const assignedKg = new Map();
+  function count(id, total, assigned) {
+    required.set(id, (required.get(id) ?? 0) + total);
+    assignedKg.set(id, (assignedKg.get(id) ?? 0) + assigned);
+  }
+  for (const {lines} of allocation.tickets) {
+    for (const {id, total, undated, lots} of lines) {
+      count(id, total, lots.reduce((sum, lot) => sum + stockPortionWeight(lot.portions), undated));
+    }
+  }
+  for (const {rows} of allocation.blends) {
+    for (const {components} of rows) {
+      for (const {id, total, assigned} of components) count(id, total, totalBlendStock(assigned));
+    }
+  }
+  const stockSummary = planning.products.flatMap(product => {
+    const {id, name} = product;
+    const undatedUsed = allocation.tickets.reduce((sum, ticket) => sum + (ticket.lines.find(line => line.id === id)?.undated ?? 0), 0);
+    const undated = Math.max(0, subtractWeight(undatedCurrentStock(product), undatedUsed));
+    const lots = allocation.stock.get(id).filter(({available}) => available > 0);
+    const free = lots.reduce((sum, {available}) => sum + available, undated);
+    const pending = Math.max(0, subtractWeight(required.get(id) ?? 0, assignedKg.get(id) ?? 0));
+    return free ? [{id, name, lots, undated, pending, assignable: Math.min(free, pending)}] : [];
+  });
+  return {...allocation, assignedKg, stockSummary};
+}
+
+export function allocateFraccionado(planning, orders, settings, blendLots, componentStock, day, fill = false) {
+  if (settings.version === 1 && !fill) {
+    return portioningStockSummary(planning, allocateLegacyFraccionado(planning, orders, settings, blendLots, componentStock, day));
+  }
+  const {tickets, stock} = allocatePortioningStock(planning, orders, {...settings, version: 2, automatic: false, retained: []}, day);
+  const requests = new Map(planning.products.map(({id}) => [id, []]));
+  for (const {key, lines} of tickets) {
+    for (const line of lines) requests.get(line.id).push({key, line});
+  }
+  if (fill) {
+    for (const {id, components} of planning.products) {
+      if (!components) continue;
+      const orders = requests.get(id);
+      const pending = orders.reduce((sum, {line}) => sum + stockPortionWeight(Array.from(line.left, ([unit, quantity]) => ({unit, quantity}))), 0);
+      const limit = portioningBlendRemainder(pending, blendLots[id]?.lots ?? []);
+      fillPortioningOrders(orders, stock.get(id), limit);
+    }
+  }
+  const work = blendPreparation(planning, orders, blendLots, tickets);
+  const edits = new Map(componentStock.map(entry => [JSON.stringify([entry.blendId, entry.productId]), entry.lots]));
+  const blends = work.map(({manual, components: recipe, ...blend}) => {
+    const rows = [
+      {key: 'day', weight: Math.max(0, blend.remainder), date: blend.lot.date || day, number: blend.lot.number},
+      ...manual.toSorted((a, b) => a.date.localeCompare(b.date)),
+    ].map(row => ({...row, components: recipe.map(({id, name, number, share}) => {
+      const total = row.weight * share;
+      const component = {id, name, number, total, today: total, room: total, assigned: []};
+      const lots = stock.get(id) ?? [];
+      for (const ref of edits.get(JSON.stringify([blend.id, id])) ?? []) {
+        if (ref.batch !== row.key && !(ref.batch === 'stock' && row.key === 'day')) continue;
+        allocateBlendComponent(component, lots.filter(lot => stockLotKey(lot) === stockLotKey(ref)), component.room, ref.quantity);
+      }
+      return component;
+    })}));
+    return {...blend, rows};
+  });
+  for (const blend of blends) {
+    if (fill) fillBlendFromStock(blend.rows[0], stock, day);
+    for (const row of blend.rows) {
+      const older = row.components.reduce((sum, component) => sum + olderBlendStock(component, day), 0);
+      row.warning = subtractWeight(older, row.weight * blendOtherDatesLimit) > 0 ? older / row.weight : 0;
+    }
+  }
+  if (fill) {
+    for (const {id, components} of planning.products) {
+      if (!components) fillPortioningOrders(requests.get(id), stock.get(id));
+    }
+  }
+  return portioningStockSummary(planning, {tickets, stock, blends});
+}
+
+export function confirmPortioningStock({tickets, blends}) {
+  const overrides = tickets.flatMap(({key: order, lines}) => lines.filter(({lots}) => lots.length)
+    .map(({id: productId, lots}) => ({order, productId, lots})));
+  return {portioningStock: {version: 2, automatic: false, overrides},
+    blendComponentStock: blends.flatMap(blend => saveBlendAllocations(blend, blend.rows))};
+}
+
+export function saveBlendAllocations(blend, rows) {
+  const byProduct = new Map();
+  for (const {key, components} of rows) {
+    for (const {id, assigned} of components) {
+      if (!assigned.length) continue;
+      const lots = byProduct.get(id) ?? [];
+      lots.push(...assigned.map(lot => ({...lot, batch: key})));
+      byProduct.set(id, lots);
+    }
+  }
+  return Array.from(byProduct, ([productId, lots]) => ({blendId: blend.id, productId, lots}));
 }
 
 export function updateBlendComponentStock(allocation, blendId, batch, productId, lots) {
@@ -1061,11 +1220,11 @@ export function portioningLabels(tickets, {minimum, maximum, selections, edits =
   return groups;
 }
 
-export function syncPortioningPrint({planning, orders, portioningStock, portioningBlends, blendComponentStock, portioningPrint}, day) {
+export function syncPortioningPrint({planning, orders, portioningStock, portioningBlends, blendComponentStock, portioningPrint}, day, allocation) {
   const {basis, minimum, maximum, selections, edits, manual} = portioningPrint;
   if (basis === undefined && !manual?.length && !Object.keys(selections).length && !Object.keys(edits ?? {}).length) return portioningPrint;
 
-  const {tickets, blends, stock} = allocateFraccionado(planning, orders, portioningStock, portioningBlends, blendComponentStock, day);
+  const {tickets, blends, stock} = allocation ?? allocateFraccionado(planning, orders, portioningStock, portioningBlends, blendComponentStock, day);
   // El número que asigna D1 al guardar un pedido nuevo no cambia su fraccionado.
   const names = new Map(orders.map(order => [order.key ?? order.name, orderTitle({...order, number: undefined})]));
   const orderRows = tickets.map(({key, name, lines}) => [key, names.get(key) ?? name, lines]);
@@ -1077,9 +1236,10 @@ export function syncPortioningPrint({planning, orders, portioningStock, portioni
   return basis === undefined ? {...portioningPrint, basis: nextBasis} : {minimum, maximum, selections: {}};
 }
 
-function productionBalances(planning) {
+function productionBalances(planning, allocation) {
   const {products} = planning;
   const roasterStock = roasterStockQuantities(planning);
+  const availableStock = product => allocation && !allocation.legacy ? allocation.assignedKg.get(product.id) ?? 0 : product.stock;
   const blendNeeds = new Map();
   const direct = products.map(({id, orders, stock}) => {
     const ordered = orders.reduce((sum, order) => sum + order, 0);
@@ -1087,23 +1247,26 @@ function productionBalances(planning) {
     if (!Number.isFinite(required - stock)) throw new Error('Las cantidades superan el rango de cálculo.');
     return {orders: ordered, direct: required};
   });
-  products.forEach(({components, stock}, index) => {
+  products.forEach((product, index) => {
+    const {components} = product;
     if (!components) return;
-    const need = Math.max(0, direct[index].direct - stock);
+    const need = Math.max(0, subtractWeight(direct[index].direct, availableStock(product)));
     for (const {coffeeId, share} of components) {
       blendNeeds.set(coffeeId, (blendNeeds.get(coffeeId) ?? 0) + need * share);
     }
   });
   const coffeeNeeds = new Map(blendNeeds);
-  const balances = products.map(({stock, coffeeId}, index) => {
+  const balances = products.map((product, index) => {
+    const {stock, coffeeId} = product;
+    const assigned = availableStock(product);
     const blends = blendNeeds.get(coffeeId) ?? 0;
-    const balance = direct[index].direct - stock;
+    const balance = subtractWeight(direct[index].direct, assigned);
     const available = Math.max(0, -balance);
     const missingForBlends = blends - available;
     // Un residuo al descontar el stock con decimales no debe generar una bacha.
     const tolerance = blends > 0 && available > 0 ? stock * Number.EPSILON * 4 : 0;
     const need = Math.max(0, balance) + (missingForBlends > tolerance ? missingForBlends : 0);
-    const surplus = missingForBlends < -tolerance ? -missingForBlends : 0;
+    const surplus = Math.max(0, subtractWeight(stock, direct[index].direct + blends));
     if (!Number.isFinite(need)) throw new Error('Las cantidades superan el rango de cálculo.');
     if (coffeeId !== undefined) coffeeNeeds.set(coffeeId, need);
     return {...direct[index], blends, need, surplus};
@@ -1111,12 +1274,12 @@ function productionBalances(planning) {
   return {balances, coffeeNeeds};
 }
 
-export function orderBalances(planning) {
-  return productionBalances(planning).balances;
+export function orderBalances(planning, allocation) {
+  return productionBalances(planning, allocation).balances;
 }
 
-export function calculate(s) {
-  const {balances: products, coffeeNeeds} = productionBalances(s);
+export function calculate(s, allocation) {
+  const {balances: products, coffeeNeeds} = productionBalances(s, allocation);
   const origins = s.origins.map(o => {
     const roasted = coffeeNeeds.get(o.id) ?? 0;
     const green = roasted / (1 - o.loss);
@@ -1133,8 +1296,8 @@ export function calculate(s) {
   return {products, origins, totals};
 }
 
-export function calculateRoast(planning) {
-  const {origins, totals} = calculate(planning);
+export function calculateRoast(planning, allocation) {
+  const {origins, totals} = calculate(planning, allocation);
   return {
     totals,
     coffees: origins.map((result, index) => ({...planning.origins[index], ...result})),
@@ -1200,7 +1363,7 @@ export function roastCards(coffees, plan) {
   return cards;
 }
 
-function restoreRoastPlan(data, planning) {
+function restoreRoastPlan(data, planning, allocate) {
   if (Object.hasOwn(data, 'roastPlan')) {
     const allowedIds = new Set(planning.origins.map(({id}) => id));
     const names = new Set();
@@ -1233,7 +1396,7 @@ function restoreRoastPlan(data, planning) {
     return suggestRoastPlan(coffees);
   }
 
-  return suggestRoastPlan(calculateRoast(planning).coffees);
+  return suggestRoastPlan(calculateRoast(planning, allocate()).coffees);
 }
 
 function roastPrintDefaults(planning, day = productionDate()) {
@@ -1318,7 +1481,15 @@ export function restorePlanning(data) {
   const roastPlanStale = Object.hasOwn(data, 'roastPlanStale') ? data.roastPlanStale : false;
   if (typeof roastPlanStale !== 'boolean') throw new Error('El estado del plan de tueste del respaldo no es válido.');
   orderBalances(planning);
-  const roastPlan = restoreRoastPlan(data, planning);
+  const portioningBlends = validatePortioningBlends(data.portioningBlends, planning);
+  const portioningStock = validatePortioningStock(data.portioningStock, orders, planning);
+  const validatedComponents = validateBlendComponentStock(data.blendComponentStock, planning);
+  const blendComponentStock = portioningStock.version === 1 ? validatedComponents : validatedComponents
+    .filter(({basis}) => basis === undefined).map(entry => ({...entry, lots: combineBlendStock(entry.lots.map(lot =>
+      lot.batch === 'stock' ? {...lot, batch: 'day'} : lot))}));
+  const roastGrid = rebuildOrderGrid(planning, orders);
+  const roastPlan = restoreRoastPlan(data, roastGrid, () => allocateFraccionado(roastGrid, orders, portioningStock,
+    portioningBlends, blendComponentStock, planning.lots[0].date || productionDate()));
   const roastLabels = Object.hasOwn(data, 'roastLabels')
     ? validateRoastLabels(data.roastLabels)
     : suggestRoastLabels(planning, roastPlan);
@@ -1326,9 +1497,6 @@ export function restorePlanning(data) {
     ? validateRoastProduction(data.roastProduction)
     : suggestRoastProduction(planning, roastPlan);
   const portioningPrint = validatePortioningPrint(data.portioningPrint);
-  const portioningBlends = validatePortioningBlends(data.portioningBlends, planning);
-  const portioningStock = validatePortioningStock(data.portioningStock, orders, planning);
-  const blendComponentStock = validateBlendComponentStock(data.blendComponentStock, planning);
   return {planning, orders, orderPrint, totalsStale, roastPlan, roastPlanStale, roastLabels, roastProduction,
     portioningPrint, portioningBlends, portioningStock, blendComponentStock};
 }

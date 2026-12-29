@@ -32,7 +32,7 @@ function hasMissingLot({planning, orders, roastPlan, portioningStock, portioning
 }
 
 async function openSession(db, date, previous, reset = false) {
-  const base = previous ? (await loadSession(db, previous)).snapshot : initialData;
+  const base = previous ? (await loadSession(db, previous, true)).snapshot : initialData;
   const current = normalizeSession(startProduction(base, date));
   const next = {id: (previous?.id ?? 0) + 1, date, openedAt: new Date().toISOString()};
   const guard = 'EXISTS (SELECT 1 FROM jornadas WHERE id = ? AND registros_preparados = 0)';

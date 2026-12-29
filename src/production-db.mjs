@@ -62,8 +62,16 @@ export async function applyLotCorrections(db, snapshot, day) {
   };
 }
 
-export async function loadSession(db, row) {
-  const snapshot = await applyLotCorrections(db, JSON.parse(row.snapshot), row.date);
+function useSavedPortioningMode(snapshot, preserveLegacy) {
+  if (preserveLegacy && snapshot.portioningStock?.version === undefined) {
+    return {...snapshot, portioningStock: {...snapshot.portioningStock, version: 1}};
+  }
+  return snapshot;
+}
+
+export async function loadSession(db, row, preserveLegacy = Boolean(row.closedAt)) {
+  const corrected = await applyLotCorrections(db, JSON.parse(row.snapshot), row.date);
+  const snapshot = useSavedPortioningMode(corrected, preserveLegacy);
   if (!row.prepared) return {...row, snapshot};
   const {results} = await db.prepare(`SELECT p.clave AS pedido_clave, p.nombre AS pedido_nombre, p.numero, p.datos_externos, p.reposicion, p.estado,
     r.clave, r.producto_referencia, r.nombre_producto, r.cafe_blend_id, r.cantidad, r.unidad, r.peso_unitario_kg
@@ -182,7 +190,7 @@ function productionRows(current, date) {
     const components = row.components.flatMap(component => {
       const ref = byProduct.get(component.id)?.lot;
       const lots = component.assigned.map(lot => ({...lot, id: component.id}));
-      if (row.key === 'day' && component.today > 0 && ref?.number) {
+      if ((!allocation.legacy || row.key === 'day') && component.today > 0 && ref?.number) {
         lots.push({id: component.id, number: ref.number, date: ref.date || date, quantity: component.today});
       }
       return lots;
@@ -389,7 +397,8 @@ export async function productionStatements(db, row, current, {guard, params, upd
 
 export async function convertSession(db, row, closedAt = row.closedAt) {
   if (row.prepared) return row;
-  const current = normalizeSession(JSON.parse(row.snapshot));
+  const snapshot = useSavedPortioningMode(JSON.parse(row.snapshot), Boolean(closedAt));
+  const current = normalizeSession(snapshot);
   const guard = 'EXISTS (SELECT 1 FROM jornadas WHERE id = ? AND revision = ? AND registros_preparados = 0)';
   const params = [row.id, row.revision];
   const statements = await productionStatements(db, {...row, closedAt}, current, {guard, params, legacy: true});
