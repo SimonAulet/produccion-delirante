@@ -1574,6 +1574,18 @@ function saveStockEntry(row, {adjust = false, focus = false} = {}) {
   }
 }
 
+function roastDifferenceStatus({batch, loss, roasted}, difference) {
+  if (difference < 0) return 'deficit';
+  if (difference === null || difference === 0) return 'normal';
+
+  const roastedPerBatch = batch * (1 - loss);
+  const tolerance = Math.max(roasted, roastedPerBatch, difference) * Number.EPSILON * 4;
+  if (difference <= tolerance) return 'normal';
+  const smallSurplus = difference < 1 - tolerance;
+  const largeSurplus = difference >= roastedPerBatch - 1 - tolerance;
+  return smallSurplus || largeSurplus ? 'warning' : 'normal';
+}
+
 function roastCard(coffee) {
   const {id, name, batches, plannedBatches, difference, needsReview} = coffee;
   const field = id === undefined ? `data-roast-batches="" data-roast-name="${esc(name)}"` : `data-roast-batches="${id}"`;
@@ -1585,7 +1597,7 @@ function roastCard(coffee) {
       <span data-roast-unit>${plannedBatches === 1 ? 'bacha' : 'bachas'}</span>
     </div>
     <p>${fmt(batches)} bachas calculadas</p>
-    <p>Diferencia <strong data-roast-difference data-deficit="${difference < 0}">${difference === null ? '—' : `${signedKg.format(difference)} kg tostados`}</strong></p>
+    <p>Diferencia <strong data-roast-difference data-roast-difference-status="${roastDifferenceStatus(coffee, difference)}"><span data-roast-difference-value>${difference === null ? '—' : signedKg.format(difference)}</span>${difference === null ? '' : ' kg tostados'}</strong></p>
     <span class="totals-status" data-roast-review${needsReview ? '' : ' hidden'}>Plan para revisar</span>
   </article>`;
 }
@@ -2255,8 +2267,8 @@ function editRoastCard(el) {
   if (typeof coffee !== 'string') {
     const difference = roastDifference(coffee, choice.batches);
     const output = card.querySelector('[data-roast-difference]');
-    output.textContent = `${signedKg.format(difference)} kg tostados`;
-    output.dataset.deficit = String(difference < 0);
+    output.querySelector('[data-roast-difference-value]').textContent = signedKg.format(difference);
+    output.dataset.roastDifferenceStatus = roastDifferenceStatus(coffee, difference);
   }
   save('Plan de tueste guardado');
   refreshNavigation();
