@@ -1,4 +1,4 @@
-import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, setRoastChoice, addRoastBatches, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, validateOrderPrint, orderLineWeight, orderTitle, rebuildOrderGrid, suggestOrderPrint, replaceCurrentStock, editCurrentStockEntry, undatedCurrentStock, renamePortioningStockLot, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, syncBulkProducts, portioningOrders, portioningBlendRemainder, validatePortioningBlends, portioningLabels, validatePortioningPrint, availableOrderProducts, wholesaleProductMatches, wholesaleLineQuantity, allocateFraccionado, validatePortioningStock, portioningStockFromLot, stockPortionWeight, updatePortioningStock, validateBlendComponentStock, updateBlendComponentStock, retainPortioningOrderStock, renameBlendComponentStockLot, generateRoasterStockOrder, roasterStockQuantities} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, setRoastChoice, addRoastBatches, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, validateOrderPrint, orderLineWeight, orderTitle, rebuildOrderGrid, suggestOrderPrint, replaceCurrentStock, editCurrentStockEntry, undatedCurrentStock, renamePortioningStockLot, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, syncBulkProducts, portioningOrders, portioningBlendRemainder, validatePortioningBlends, portioningLabels, validatePortioningPrint, syncPortioningPrint, availableOrderProducts, wholesaleProductMatches, wholesaleLineQuantity, allocateFraccionado, validatePortioningStock, portioningStockFromLot, stockPortionWeight, updatePortioningStock, validateBlendComponentStock, updateBlendComponentStock, retainPortioningOrderStock, renameBlendComponentStockLot, generateRoasterStockOrder, roasterStockQuantities} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
@@ -54,6 +54,7 @@ async function d1Request(path, method = 'GET', payload) {
 }
 
 function save(message = 'Cambios guardados') {
+  syncCurrentPortioningPrint();
   const snapshot = planningBackup();
   pendingSaves++;
   $('#saved').textContent = 'Guardando…';
@@ -97,6 +98,7 @@ function applySession({snapshot, ...metadata}) {
   $('[data-tab="wholesale"]').hidden = archived || !session.wholesaleEnabled;
   state = rebuildOrderGrid(state, orders);
   state.roasterStockOrder ??= generateRoasterStockOrder(state);
+  syncCurrentPortioningPrint();
   dirty = false;
   draft = structuredClone(state);
 }
@@ -699,6 +701,10 @@ function fraccionadoStock() {
   return allocateFraccionado(state, orders, portioningStock, portioningBlends, blendComponentStock, session.date);
 }
 
+function syncCurrentPortioningPrint() {
+  portioningPrint = syncPortioningPrint({planning: state, orders, portioningStock, portioningBlends, blendComponentStock, portioningPrint}, session.date);
+}
+
 function blendComponentRows(component, inventory, stockOnly) {
   const {id, name, total, today, number, room, assigned} = component;
   const label = esc(name);
@@ -1241,18 +1247,31 @@ function portioningTicketView({name, lines}) {
   </article>`;
 }
 
+function printAddRow(columns, id) {
+  return `<tr class="print-add-row"><td colspan="${columns}"><button id="${id}" type="button">+ Agregar fila</button></td></tr>`;
+}
+
+function portioningLabelReady({coffee, weight}) {
+  return Boolean(coffee.trim() && weight > 0);
+}
+
 function portioningLabelTable(groups) {
-  if (!groups.length) return '<p class="order-list-empty">No hay café para etiquetar.</p>';
   return `<div class="table-wrap"><table class="portioning-label-table">
-    <thead><tr><th scope="col">Café</th><th scope="col">Peso</th><th scope="col">Imprimir</th></tr></thead>
+    <thead><tr><th scope="col">Café</th><th scope="col">Peso · kg</th><th scope="col">Imprimir</th></tr></thead>
     ${groups.map(({name, labels}) => `<tbody>
-      <tr><th scope="rowgroup" colspan="3">${esc(name)}</th></tr>
-      ${labels.map(({key, coffee, weight, enabled}) => `<tr>
-        <td>${esc(coffee)}</td><td>${orderKg.format(weight)} kg</td>
-        <td><input type="checkbox" data-portioning-label="${esc(key)}"${enabled ? ' checked' : ''}
-          aria-label="${esc(`${name}, ${coffee}, ${orderKg.format(weight)} kg`)}"></td>
-      </tr>`).join('')}
+      ${name ? `<tr><th scope="rowgroup" colspan="3">${esc(name)}</th></tr>` : ''}
+      ${labels.map((label, index) => {
+        const {key, coffee, weight, enabled, manualIndex} = label;
+        const description = esc(`etiqueta ${index + 1}${name ? ` de ${name}` : ' manual'}`);
+        return `<tr${manualIndex === undefined ? '' : ` data-portioning-manual-index="${manualIndex}"`}${portioningLabelReady(label) ? ' data-label-ready' : ''}>
+          <td><input value="${esc(coffee)}" maxlength="100" autocomplete="off" data-portioning-label-field="coffee" aria-label="Café, ${description}"></td>
+          <td><input value="${printQuantity(weight)}" inputmode="decimal" autocomplete="off" data-portioning-label-field="weight" aria-label="Peso en kg, ${description}"></td>
+          <td><input type="checkbox" data-portioning-label="${esc(key)}"${enabled ? ' checked' : ''} aria-label="Imprimir ${description}"></td>
+        </tr>`;
+      }).join('')}
     </tbody>`).join('')}
+    ${groups.length ? '' : '<tbody><tr><td colspan="3">No hay café para etiquetar.</td></tr></tbody>'}
+    <tfoot>${printAddRow(3, 'add-portioning-label')}</tfoot>
   </table></div>`;
 }
 
@@ -1264,7 +1283,7 @@ function portioningPrintView() {
   try {
     const groups = portioningLabels(tickets, portioningPrint);
     labelTable = portioningLabelTable(groups);
-    hasLabels = groups.some(({labels}) => labels.some(({enabled}) => enabled));
+    hasLabels = groups.some(({labels}) => labels.some(label => label.enabled && portioningLabelReady(label)));
   } catch (err) {
     labelTable = `<p class="order-list-empty" role="status">${esc(err.message)}</p>`;
   }
@@ -1299,15 +1318,38 @@ function refreshPortioningPrintButton() {
   const limitsChanged = Array.from($('#portioning-limits').elements).some(field =>
     field.matches('input') && field.value !== field.defaultValue
   );
-  button.disabled = button.dataset.printing === 'true' || limitsChanged || !$('[data-portioning-label]:checked');
+  button.disabled = button.dataset.printing === 'true' || limitsChanged || hasInvalid() || !$('[data-label-ready] [data-portioning-label]:checked');
+}
+
+function editPortioningLabel(el) {
+  const row = el.closest('tr');
+  const {portioningLabelField: field} = el.dataset;
+  const {portioningManualIndex: manualIndex} = row.dataset;
+  const key = row.querySelector('[data-portioning-label]').dataset.portioningLabel;
+  const coffee = row.querySelector('[data-portioning-label-field="coffee"]');
+  const weight = row.querySelector('[data-portioning-label-field="weight"]');
+  const value = field === 'coffee' ? el.value : el.value.trim() ? numeric(el.value) : null;
+  if (field === 'weight' && value === 0) throw new Error('Ingresá un peso mayor a 0 kg.');
+  const label = manualIndex === undefined
+    ? portioningPrint.edits?.[key] ?? {coffee: coffee.defaultValue, weight: numeric(weight.defaultValue)}
+    : portioningPrint.manual[Number(manualIndex)];
+  const next = {...label, [field]: value};
+  portioningPrint = manualIndex === undefined
+    ? {...portioningPrint, edits: {...portioningPrint.edits, [key]: next}}
+    : {...portioningPrint, manual: portioningPrint.manual.with(Number(manualIndex), next)};
+  row.toggleAttribute('data-label-ready', portioningLabelReady(next));
 }
 
 function applyPortioningLimits(form) {
   const {minimum, maximum} = form.elements;
-  const next = validatePortioningPrint({minimum: numeric(minimum.value), maximum: numeric(maximum.value)});
-  portioningLabels(portioningTickets(), next);
+  const {selections, edits = {}} = portioningPrint;
+  const manualSelections = Object.fromEntries(Object.entries(selections).filter(([key]) => key.startsWith('manual:')));
+  const next = validatePortioningPrint({...portioningPrint, minimum: numeric(minimum.value), maximum: numeric(maximum.value),
+    selections: manualSelections});
+  const groups = portioningLabels(portioningTickets(), next);
   if (next.minimum !== portioningPrint.minimum || next.maximum !== portioningPrint.maximum) {
-    portioningPrint = next;
+    const keptEdits = groups.flatMap(({labels}) => labels.filter(({key}) => Object.hasOwn(edits, key)).map(({key}) => [key, edits[key]]));
+    portioningPrint = {...next, edits: Object.fromEntries(keptEdits)};
     save('Límites de etiquetas guardados');
   }
   notice();
@@ -1320,7 +1362,8 @@ async function downloadPortioningPrint(button) {
   const tickets = portioningTickets();
   const date = session.date;
   const labels = printLabels ? portioningLabels(tickets, portioningPrint).flatMap(({name, labels}) =>
-    labels.filter(({enabled}) => enabled).map(({coffee, weight}) => ({name, coffee, weight: orderKg.format(weight)}))
+    labels.filter(label => label.enabled && portioningLabelReady(label))
+      .map(({coffee, weight}) => ({name, coffee, weight: orderKg.format(weight)}))
   ) : [];
   if (printLabels ? !labels.length : !tickets.length) return;
   button.dataset.printing = 'true';
@@ -1657,7 +1700,7 @@ function roastLabelsView() {
   </tr>`).join('');
   return `<section class="panel roast-print-panel" aria-labelledby="roast-labels-title">
     <div class="panel-head">
-      <h3 id="roast-labels-title">Etiquetas</h3>
+      <h3 id="roast-labels-title">Etiquetas bachas</h3>
       <div class="actions">
         <button id="add-roast-label" type="button">+ Agregar fila</button>
         <button class="primary" type="button" data-print-roast="labels"${rows ? '' : ' disabled'}>Imprimir</button>
@@ -1668,6 +1711,7 @@ function roastLabelsView() {
         <th scope="col"><span class="sr-only">Acciones</span></th>
       </tr></thead>
       <tbody>${rows || '<tr><td colspan="5">Todavía no hay etiquetas.</td></tr>'}</tbody>
+      <tfoot>${printAddRow(5, 'add-roast-label-bottom')}</tfoot>
     </table></div>
   </section>`;
 }
@@ -1684,7 +1728,7 @@ function roastProductionView() {
   </tr>`).join('');
   return `<section class="panel roast-print-panel" aria-labelledby="roast-production-title">
     <div class="panel-head">
-      <h3 id="roast-production-title">Producción</h3>
+      <h3 id="roast-production-title">Plan de tueste</h3>
       <div class="actions">
         <button id="add-roast-production" type="button">+ Agregar fila</button>
         <button class="primary" type="button" data-print-roast="production"${rows ? '' : ' disabled'}>Imprimir</button>
@@ -1699,7 +1743,8 @@ function roastProductionView() {
         <th scope="col"><span class="sr-only">Acciones</span></th></tr></thead>
       <tbody>${rows || '<tr><td colspan="4">Todavía no hay filas de producción.</td></tr>'}</tbody>
       <tfoot><tr><th scope="row" colspan="2">Total de bachas</th>
-        <td id="roast-production-total">${fmt(totalRoastBatches(roastProduction.rows))}</td><td></td></tr></tfoot>
+        <td id="roast-production-total">${fmt(totalRoastBatches(roastProduction.rows))}</td><td></td></tr>
+        ${printAddRow(4, 'add-roast-production-bottom')}</tfoot>
     </table></div>
   </section>`;
 }
@@ -2327,6 +2372,11 @@ $('#content').addEventListener('input', e => {
     refreshPortioningPrintButton();
     return;
   }
+  if (el.dataset.portioningLabelField !== undefined) {
+    editContentField(el, () => editPortioningLabel(el));
+    refreshPortioningPrintButton();
+    return;
+  }
   if (el.dataset.portioningLabel !== undefined) return;
   if (el.dataset.wholesaleMap !== undefined) return;
   if (el.dataset.printOrderField !== undefined) {
@@ -2372,8 +2422,9 @@ $('#content').addEventListener('focusout', e => {
     }
     return;
   }
-  if (el.dataset.labelField !== undefined || el.dataset.productionField !== undefined) {
+  if (el.dataset.labelField !== undefined || el.dataset.productionField !== undefined || el.dataset.portioningLabelField !== undefined) {
     if (el.value !== el.defaultValue && !el.hasAttribute('aria-invalid')) {
+      if (el.dataset.portioningLabelField === 'weight') el.value = decimalText(el.value);
       el.defaultValue = el.value;
       save('Impresión guardada');
     }
@@ -2822,9 +2873,17 @@ $('#content').addEventListener('click', async e => {
     } else if (b.id === 'print-portioning-tickets' || b.id === 'print-portioning-labels') {
       notice();
       await downloadPortioningPrint(b);
+    } else if (b.id === 'add-portioning-label') {
+      const index = portioningPrint.manual?.length ?? 0;
+      const next = {...portioningPrint, manual: [...(portioningPrint.manual ?? []), {coffee: '', weight: null}]};
+      portioningLabels(portioningTickets(), next);
+      portioningPrint = next;
+      save('Etiqueta agregada');
+      render();
+      $(`[data-portioning-manual-index="${index}"] [data-portioning-label-field="coffee"]`).focus();
     } else if (tab === 'order-print') {
       editPrintOrderCards(b);
-    } else if (b.id === 'add-roast-production') {
+    } else if (b.id === 'add-roast-production' || b.id === 'add-roast-production-bottom') {
       const index = roastProduction.rows.length;
       roastProduction = {...roastProduction, rows: [...roastProduction.rows, {coffee: '', batch: 0, batches: 0}]};
       save('Fila de producción agregada');
@@ -2838,7 +2897,7 @@ $('#content').addEventListener('click', async e => {
       render();
       const next = Math.min(index, rows.length - 1);
       ($(`[data-remove-roast-production="${next}"]`) ?? $('#add-roast-production')).focus();
-    } else if (b.id === 'add-roast-label') {
+    } else if (b.id === 'add-roast-label' || b.id === 'add-roast-label-bottom') {
       const index = roastLabels.length;
       roastLabels = [...roastLabels, {coffee1: '', coffee2: '', ...roastLabelDefaults(state, session.date)}];
       save('Etiqueta agregada');

@@ -468,7 +468,7 @@ button.order-row::after {
 .roast-print-fields input { width: 155px; padding: 8px 10px; border: 1px solid #d9e2e8; border-radius: 5px; color: var(--ink); background: #fbfcfd; }
 .roast-production-table :is(th, td):first-child { position: static; min-width: 0; }
 .roast-production-table tbody td:first-child input { max-width: none; min-width: 174px; text-align: left; }
-.roast-production-table tfoot :is(th, td) {
+.roast-production-table tfoot tr:first-child :is(th, td) {
   background: var(--print-table-band);
   border-top: 2px solid var(--print-border);
   border-bottom: 0;
@@ -476,6 +476,7 @@ button.order-row::after {
   font-weight: 700;
 }
 .roast-production-table tfoot th { text-align: left; }
+.roast-print-panel .print-add-row td { border-top: 1px solid var(--line); text-align: left; }
 .order-print { container-type: inline-size; }
 .order-print-toolbar, .order-print-card {
   background: white;
@@ -683,11 +684,12 @@ button.order-row::after {
 .portioning-ticket-cards .order-print-table th:last-child { width: 30%; }
 .portioning-limits { align-items: end; }
 .portioning-label-table :is(th, td):first-child { position: static; min-width: 0; }
-.portioning-label-table :is(th, td):last-child { text-align: center; }
+.portioning-label-table :is(th, td):last-child:not([colspan]) { text-align: center; }
 .portioning-label-table th[scope="rowgroup"] { text-align: left; background: #f1f5f8; overflow-wrap: anywhere; white-space: normal; }
-.portioning-label-table td:last-child { width: 96px; }
+.portioning-label-table td:last-child:not([colspan]) { width: 96px; }
 .portioning-label-table td:nth-child(2) { white-space: nowrap; }
-.portioning-label-table td input { width: 18px; height: 18px; min-width: 0; margin: 0; accent-color: #2b5f8f; }
+.portioning-label-table [data-portioning-label-field="coffee"] { max-width: none; min-width: 140px; text-align: left; }
+.portioning-label-table input[type="checkbox"] { width: 18px; height: 18px; min-width: 0; margin: 0; accent-color: #2b5f8f; }
 @container (max-width: 710px) {
   .order-print-cards { column-count: 1; }
 }

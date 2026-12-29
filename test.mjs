@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,orderLineWeight,orderBalances,rebuildOrderGrid,suggestOrderPrint,addCurrentStock,replaceCurrentStock,productLots,productionDate,startProduction} from './src/model.mjs';
-import {generateRoasterStockOrder, portioningOrders, portioningBlendTotals, portioningBlendRemainder, portioningLabels, validatePortioningPrint} from './src/model.mjs';
+import {generateRoasterStockOrder, portioningOrders, portioningBlendTotals, portioningBlendRemainder, portioningLabels, validatePortioningPrint, syncPortioningPrint} from './src/model.mjs';
 import {addRoastBatches, setRoastChoice, orderTitle, wholesaleLineQuantity} from './src/model.mjs';
 import {allocatePortioningStock, portioningStockFromLot, stockPortionWeight, updatePortioningStock} from './src/model.mjs';
 import {editCurrentStockEntry, renamePortioningStockLot, undatedCurrentStock} from './src/model.mjs';
@@ -437,6 +437,27 @@ const printBackup = {...mixedGrid, orders: [mixedOrder], portioningPrint: manual
 assert.deepEqual(restorePlanning(JSON.parse(JSON.stringify(printBackup))).portioningPrint, manualSelection);
 assert.deepEqual(startProduction(printBackup, '2026-12-12').portioningPrint, settings);
 assert.throws(() => validatePortioningPrint({maximum: 0}), /máximo mayor/);
+const printDay = '2026-12-12';
+const portioningPrintState = restorePlanning({...mixedGrid, orders: [mixedOrder]});
+const printTickets = portioningOrders(portioningPrintState.planning, portioningPrintState.orders);
+const originalLabel = portioningLabels(printTickets, settings)[0].labels[0];
+const revisedLabel = {coffee: 'Café editado', weight: 3.75};
+const addedLabel = {coffee: 'Café agregado', weight: 0.75};
+const customizedPrint = syncPortioningPrint({...portioningPrintState, portioningPrint: {
+  ...settings, selections: {[originalLabel.key]: false}, edits: {[originalLabel.key]: revisedLabel},
+  manual: [addedLabel, {coffee: '', weight: null}],
+}}, printDay);
+const printReload = restorePlanning(JSON.parse(JSON.stringify({...mixedGrid, orders: [mixedOrder], portioningPrint: customizedPrint})));
+assert.deepEqual(syncPortioningPrint(printReload, printDay), customizedPrint);
+const revisedGroups = portioningLabels(printTickets, printReload.portioningPrint);
+assert.deepEqual(revisedGroups[0].labels[0], {...revisedLabel, key: originalLabel.key, enabled: false});
+assert.deepEqual(revisedGroups.at(-1).labels[0], {...addedLabel, key: 'manual:0', enabled: true, manualIndex: 0});
+assert.equal(revisedGroups.at(-1).labels[1].weight, null);
+assert.deepEqual(syncPortioningPrint({...printReload, orders: [{...printReload.orders[0], number: 23}]}, printDay), customizedPrint);
+assert.deepEqual(syncPortioningPrint({...printReload, portioningStock: {...printReload.portioningStock, automatic: false}}, printDay), settings);
+assert.deepEqual(syncPortioningPrint({...printReload, orders: []}, printDay), settings);
+const withNewPrintLot = {...printReload.planning, lots: printReload.planning.lots.map(lot => ({...lot, date: printDay, number: '2300'}))};
+assert.deepEqual(syncPortioningPrint({...printReload, planning: withNewPrintLot}, printDay), settings);
 const editablePrint = [
   {name: 'Pedido editado', lines: [
     {name: 'Ítem sin catálogo', quantity: 3.5, unit: 'cajas'},

@@ -1013,7 +1013,7 @@ export function validatePortioningBlends(data = {}, {products}) {
   }));
 }
 
-export function validatePortioningPrint({minimum = 3, maximum = 10, selections = {}} = {}) {
+export function validatePortioningPrint({minimum = 3, maximum = 10, selections = {}, edits, manual, basis} = {}) {
   if (!nonnegative(minimum) || !nonnegative(maximum) || maximum === 0) {
     throw new Error('Ingresá un mínimo de 0 kg o más y un máximo mayor que 0 kg.');
   }
@@ -1021,12 +1021,21 @@ export function validatePortioningPrint({minimum = 3, maximum = 10, selections =
     Object.values(selections).some(value => typeof value !== 'boolean')) {
     throw new Error('La selección de etiquetas del respaldo no es válida.');
   }
-  return {minimum, maximum, selections};
+  const validLabel = ({coffee, weight} = {}) => singleLine(coffee) && coffee.length <= 100 &&
+    (weight === null || (nonnegative(weight) && weight > 0));
+  if ((edits !== undefined && (!edits || typeof edits !== 'object' || Array.isArray(edits) ||
+      Object.values(edits).some(label => !label || !validLabel(label)))) ||
+    (manual !== undefined && (!Array.isArray(manual) || manual.length > 10_000 ||
+      manual.some(label => !label || !validLabel(label)))) ||
+    (basis !== undefined && typeof basis !== 'string')) {
+    throw new Error('Las etiquetas editadas del respaldo no son válidas.');
+  }
+  return {minimum, maximum, selections, ...(edits && {edits}), ...(manual && {manual}), ...(basis !== undefined && {basis})};
 }
 
-export function portioningLabels(tickets, {minimum, maximum, selections}) {
-  let count = 0;
-  return tickets.map(({name, key: orderKey = name, lines}) => ({
+export function portioningLabels(tickets, {minimum, maximum, selections, edits = {}, manual = []}) {
+  let count = manual.length;
+  const groups = tickets.map(({name, key: orderKey = name, lines}) => ({
     name,
     labels: lines.flatMap(({id, name: coffee, quantity}) => {
       const ratio = quantity / maximum;
@@ -1040,10 +1049,32 @@ export function portioningLabels(tickets, {minimum, maximum, selections}) {
         const weight = exact || index < parts - 1 ? maximum : Number((quantity - index * maximum).toPrecision(15));
         const key = JSON.stringify([orderKey, id, index, weight]);
         const defaultEnabled = weight >= minimum || minimum - weight <= minimum * Number.EPSILON * 4;
-        return {key, coffee, weight, enabled: selections[key] ?? defaultEnabled};
+        const {coffee: labelCoffee = coffee, weight: labelWeight = weight} = edits[key] ?? {};
+        return {key, coffee: labelCoffee, weight: labelWeight, enabled: selections[key] ?? defaultEnabled};
       });
     }),
   }));
+  if (manual.length) groups.push({name: '', labels: manual.map(({coffee, weight}, index) => {
+    const key = `manual:${index}`;
+    return {key, coffee, weight, enabled: selections[key] ?? true, manualIndex: index};
+  })});
+  return groups;
+}
+
+export function syncPortioningPrint({planning, orders, portioningStock, portioningBlends, blendComponentStock, portioningPrint}, day) {
+  const {basis, minimum, maximum, selections, edits, manual} = portioningPrint;
+  if (basis === undefined && !manual?.length && !Object.keys(selections).length && !Object.keys(edits ?? {}).length) return portioningPrint;
+
+  const {tickets, blends, stock} = allocateFraccionado(planning, orders, portioningStock, portioningBlends, blendComponentStock, day);
+  // El número que asigna D1 al guardar un pedido nuevo no cambia su fraccionado.
+  const names = new Map(orders.map(order => [order.key ?? order.name, orderTitle({...order, number: undefined})]));
+  const orderRows = tickets.map(({key, name, lines}) => [key, names.get(key) ?? name, lines]);
+  const requested = new Set(tickets.filter(({key}) => key !== null).flatMap(({lines}) => lines.map(({id}) => id)));
+  const hasUndatedStock = planning.products.some(product => requested.has(product.id) && undatedCurrentStock(product) > 0);
+  const nextBasis = JSON.stringify([day, portioningStock.automatic, orderRows, blends.map(({id, name, remainder, rows}) => [id, name, remainder, rows]),
+    [...stock].filter(([, lots]) => lots.length), hasUndatedStock]);
+  if (basis === nextBasis) return portioningPrint;
+  return basis === undefined ? {...portioningPrint, basis: nextBasis} : {minimum, maximum, selections: {}};
 }
 
 function productionBalances(planning) {

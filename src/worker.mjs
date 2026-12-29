@@ -1,5 +1,5 @@
 import initialData from './seed.json' with {type: 'json'};
-import {allocateFraccionado, availableOrderProducts, productionDate, rebuildOrderGrid, startProduction, suggestOrderPrint, validate, validateOrders, wholesaleLineQuantity, wholesaleProductMatches} from './model.mjs';
+import {allocateFraccionado, availableOrderProducts, productionDate, rebuildOrderGrid, startProduction, suggestOrderPrint, syncPortioningPrint, validate, validateOrders, wholesaleLineQuantity, wholesaleProductMatches} from './model.mjs';
 import {readWholesaleFeed} from './portal-mayorista.mjs';
 
 import {
@@ -99,8 +99,9 @@ async function saveSession(db, row, current, original, source, afterUpdate = [])
   const params = [row.id, row.revision, ...(source ? [source.name, source.revision] : [])];
   const guard = `EXISTS (SELECT 1 FROM jornadas WHERE ${condition})`;
   const statements = await productionStatements(db, row, current, {guard, params, original, updateConfig: !row.closedAt});
+  const snapshot = storedSnapshot({...current, portioningPrint: syncPortioningPrint(current, row.date)});
   const update = db.prepare(`UPDATE jornadas SET planificacion = ?, revision = revision + 1
-    WHERE ${condition} RETURNING ${sessionFields}`).bind(storedSnapshot(current), ...params);
+    WHERE ${condition} RETURNING ${sessionFields}`).bind(snapshot, ...params);
   const result = await db.batch([...statements, update, ...afterUpdate]);
   return result[statements.length].results[0];
 }
