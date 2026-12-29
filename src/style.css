@@ -775,8 +775,24 @@ button.order-row::after {
 .order-stock-lot-editor { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
 .order-stock-line-error { margin: 5px 0 0; color: #a22d19; font-size: .8125rem; }
 .portioning-ticket-cards { padding: 16px; }
-.portioning-ticket-cards h3 { overflow-wrap: anywhere; }
-.portioning-ticket-cards .order-print-table th:last-child { width: 30%; }
+.portioning-ticket-heading { display: grid; gap: 6px; margin-bottom: 8px; }
+.portioning-ticket-heading > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.portioning-ticket-heading label { display: flex; align-items: center; gap: 8px; color: #526779; font-size: .8125rem; }
+.portioning-ticket-heading > input,
+.portioning-ticket-heading input[type="date"] { width: auto; max-width: 100%; }
+.portioning-ticket-heading input:not([type="checkbox"]) { padding: 4px 6px; border: 1px solid #d9e2ea; border-radius: 5px; background: #fbfcfd; }
+.portioning-ticket-heading input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: #2b5f8f; }
+.portioning-ticket-table { min-width: 275px; }
+.portioning-ticket-date { width: 128px; }
+.portioning-ticket-weight { width: 66px; }
+.portioning-ticket-table input { padding-inline: 4px; font-size: .8125rem; font-weight: 400; }
+.portioning-ticket-table .portioning-ticket-coffee :is(th, td) { background: #edf2f6; vertical-align: middle; }
+.portioning-ticket-coffee input[data-portioning-ticket-field="name"] { text-align: left; font-size: .875rem; font-weight: 650; }
+.portioning-ticket-table .portioning-ticket-coffee td { text-align: right; white-space: nowrap; }
+.portioning-ticket-table .portioning-ticket-lot-row td:first-child { padding-inline-start: 12px; }
+.portioning-ticket-table .portioning-ticket-lot-row input[data-portioning-ticket-field="weight"] { text-align: right; }
+.portioning-ticket-lot { display: flex; align-items: center; gap: 3px; font-size: .8125rem; }
+.portioning-ticket-lot input { text-align: left; }
 .portioning-limits { align-items: end; }
 .portioning-label-table :is(th, td):first-child { position: static; min-width: 0; }
 .portioning-label-table :is(th, td):last-child:not([colspan]) { text-align: center; }

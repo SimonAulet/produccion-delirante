@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {validate,calculate,numeric,calculateRoast,roastChoice,roastCards,suggestRoastPlan,restorePlanning,validateOrders,orderLineWeight,orderBalances,rebuildOrderGrid,suggestOrderPrint,addCurrentStock,replaceCurrentStock,productLots,productionDate,startProduction} from './src/model.mjs';
-import {generateRoasterStockOrder, portioningOrders, portioningBlendTotals, portioningBlendRemainder, portioningLabels, validatePortioningPrint, syncPortioningPrint} from './src/model.mjs';
+import {generateRoasterStockOrder, portioningOrders, portioningBlendTotals, portioningBlendRemainder, portioningLabels, validatePortioningPrint, syncPortioningPrint, portioningPrintTickets} from './src/model.mjs';
 import {addRoastBatches, setRoastChoice, orderTitle, wholesaleLineQuantity} from './src/model.mjs';
 import {allocatePortioningStock, portioningStockFromLot, stockPortionWeight, updatePortioningStock} from './src/model.mjs';
 import {editCurrentStockEntry, renamePortioningStockLot, undatedCurrentStock} from './src/model.mjs';
@@ -479,6 +479,24 @@ assert.equal(currentUndated.stockSummary[0].assignable, 40);
 assert.equal(currentUndated.tickets[0].lines[0].undated, 0);
 assert.equal(currentUndated.blends[0].total, 80);
 assert.deepEqual(startProduction(inactiveRestock, '2026-12-21').roasterStockOrder, restockTemplate);
+
+const ticketPlanning = {...brazilSeven, lots: brazilSeven.lots.map(lot => ({...lot, date: portioningDay, number: '1499'}))};
+const ticketOrders = validateOrders([brazilOrder], ticketPlanning);
+const ticketAllocation = currentFraccionado(ticketPlanning, ticketOrders, {fill: true});
+const [lotPrintTicket] = portioningPrintTickets(ticketPlanning, ticketAllocation, portioningDay);
+assert.equal(lotPrintTicket.date, portioningDay);
+assert.equal(lotPrintTicket.lines.length, 1);
+assert.deepEqual(lotPrintTicket.lines[0].lots.map(({date, number, weight}) => [date, number, weight]), [
+  ['2026-12-16', '1480', 7], [portioningDay, '1499', 3],
+]);
+const ticketSnapshot = {...ticketPlanning, orders: ticketOrders, ...confirmPortioningStock(ticketAllocation)};
+const ticketEdits = {'0': {name: 'Otro encabezado', date: '2026-12-19', enabled: false}, '0:0:1': {number: '1500', weight: 3.25}};
+const editedTickets = syncPortioningPrint(restorePlanning({...ticketSnapshot, portioningPrint: {...settings, ticketEdits}}), portioningDay);
+assert.deepEqual(editedTickets.ticketEdits, ticketEdits);
+assert.deepEqual(syncPortioningPrint(restorePlanning({...ticketSnapshot, portioningPrint: editedTickets}), portioningDay), editedTickets);
+const newTicketDate = {...ticketSnapshot, lots: ticketSnapshot.lots.map(lot => ({...lot, date: '2026-12-19'})), portioningPrint: editedTickets};
+assert.deepEqual(syncPortioningPrint(restorePlanning(newTicketDate), portioningDay), settings);
+assert.throws(() => validatePortioningPrint({ticketEdits: {'0:0': {date: '2026-02-30'}}}), /pedidos editados/);
 
 const [labelGroup] = portioningLabels([{name: 'Lalero', lines: [
   {id: 1, name: 'Blend Delirante', quantity: 11},

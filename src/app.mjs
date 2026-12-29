@@ -1,4 +1,4 @@
-import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, setRoastChoice, addRoastBatches, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, validateOrderPrint, orderLineWeight, orderTitle, rebuildOrderGrid, suggestOrderPrint, replaceCurrentStock, editCurrentStockEntry, undatedCurrentStock, renamePortioningStockLot, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, syncBulkProducts, portioningOrders, portioningBlendRemainder, validatePortioningBlends, portioningLabels, validatePortioningPrint, syncPortioningPrint, availableOrderProducts, wholesaleProductMatches, wholesaleLineQuantity, allocateFraccionado, validatePortioningStock, portioningStockFromLot, stockPortionWeight, updatePortioningStock, validateBlendComponentStock, blendStockAddition, confirmPortioningStock, saveBlendAllocations, retainPortioningOrderStock, renameBlendComponentStockLot, generateRoasterStockOrder, roasterStockQuantities} from './model.mjs';
+import {numeric, validate, orderBalances, calculate, calculateRoast, roastChoice, setRoastChoice, addRoastBatches, roastDifference, roastCards, suggestRoastPlan, restorePlanning, validateOrders, validateOrderPrint, orderLineWeight, orderTitle, rebuildOrderGrid, suggestOrderPrint, replaceCurrentStock, editCurrentStockEntry, undatedCurrentStock, renamePortioningStockLot, productLots, productionDate, resetLots, roastLabelDefaults, suggestRoastLabels, suggestRoastProduction, totalRoastBatches, syncBulkProducts, portioningOrders, portioningBlendRemainder, validatePortioningBlends, portioningLabels, validatePortioningPrint, syncPortioningPrint, portioningPrintTickets, availableOrderProducts, wholesaleProductMatches, wholesaleLineQuantity, allocateFraccionado, validatePortioningStock, portioningStockFromLot, stockPortionWeight, updatePortioningStock, validateBlendComponentStock, blendStockAddition, confirmPortioningStock, saveBlendAllocations, retainPortioningOrderStock, renameBlendComponentStockLot, generateRoasterStockOrder, roasterStockQuantities} from './model.mjs';
 
 const $ = s => document.querySelector(s);
 const fmt = n => n.toLocaleString('es-AR', {maximumFractionDigits: 2});
@@ -1387,18 +1387,81 @@ function portioningTickets() {
   return portioningOrders(state, orders).filter(({lines}) => lines.length);
 }
 
-function portioningTicketView({name, lines}) {
-  return `<article class="order-print-card">
-    <header class="order-print-card-head"><h3>${esc(name)}</h3></header>
-    <div class="order-print-ticket">
-      <table class="order-print-table">
-        <thead><tr><th scope="col">Café</th><th scope="col">Peso</th></tr></thead>
-        <tbody>${lines.map(({name, quantity}) =>
-          `<tr><td>${esc(name)}</td><td>${orderKg.format(quantity)} kg</td></tr>`
-        ).join('')}</tbody>
+function portioningOrderPrintTickets() {
+  const edits = portioningPrint.ticketEdits ?? {};
+  return portioningPrintTickets(state, fraccionadoStock(), session.date).map((ticket, index) => {
+    const header = edits[index] ?? {};
+    const lines = ticket.lines.map(({name, lots}, row) => {
+      const key = `${index}:${row}`;
+      return {name: edits[key]?.name ?? name, lots: lots.map((lot, part) => ({...lot, ...edits[`${key}:${part}`]}))};
+    });
+    return {...ticket, name: header.name ?? ticket.name, date: header.date ?? ticket.date, enabled: header.enabled ?? true, lines};
+  });
+}
+
+function portioningTicketView({name, date, enabled, lines}, index) {
+  const header = `data-portioning-ticket-key="${index}"`;
+  return `<article class="order-print-card portioning-ticket">
+    <header class="portioning-ticket-heading">
+      <input class="order-print-name" value="${esc(name)}" maxlength="100" autocomplete="off" ${header}
+        data-portioning-ticket-field="name" aria-label="Nombre del pedido ${index + 1}">
+      <div>
+        <label>Fecha <input type="date" value="${date}" min="0001-01-01" max="9999-12-31" ${header}
+          data-portioning-ticket-field="date" aria-label="Fecha del pedido ${index + 1}"></label>
+        <label><input type="checkbox" ${header} data-portioning-ticket-select${enabled ? ' checked' : ''}
+          aria-label="Imprimir pedido ${index + 1}"> Imprimir</label>
+      </div>
+    </header>
+    <div class="order-print-ticket table-wrap">
+      <table class="order-print-table portioning-ticket-table" aria-label="Cafés y lotes del pedido ${index + 1}">
+        <colgroup><col><col class="portioning-ticket-date"><col class="portioning-ticket-weight"></colgroup>
+        ${lines.map(({name, lots}, row) => {
+          const key = `${index}:${row}`;
+          const label = `café ${row + 1} del pedido ${index + 1}`;
+          const total = lots.reduce((sum, {weight}) => sum + weight, 0);
+          return `<tbody>
+            <tr class="portioning-ticket-coffee">
+              <th scope="rowgroup" colspan="2"><input value="${esc(name)}" maxlength="100" autocomplete="off"
+                data-portioning-ticket-key="${key}" data-portioning-ticket-field="name" aria-label="Nombre del ${label}"></th>
+              <td><strong data-portioning-ticket-total>${orderKg.format(total)} kg</strong></td>
+            </tr>
+            ${lots.map(({date, number, weight}, part) => {
+              const attrs = `data-portioning-ticket-key="${key}:${part}"`;
+              const detail = `lote ${part + 1} del ${label}`;
+              return `<tr class="portioning-ticket-lot-row">
+                <td><label class="portioning-ticket-lot"><span>L:</span><input value="${esc(number)}" maxlength="100" autocomplete="off" ${attrs}
+                  data-portioning-ticket-field="number" aria-label="Número del ${detail}"></label></td>
+                <td><input type="date" value="${date}" min="0001-01-01" max="9999-12-31" ${attrs}
+                  data-portioning-ticket-field="date" aria-label="Fecha del ${detail}"></td>
+                <td><input value="${printQuantity(weight)}" inputmode="decimal" autocomplete="off" ${attrs}
+                  data-portioning-ticket-field="weight" aria-label="Peso en kg del ${detail}"></td>
+              </tr>`;
+            }).join('')}
+          </tbody>`;
+        }).join('')}
       </table>
     </div>
   </article>`;
+}
+
+function updatePortioningTicketEdit(key, patch) {
+  const ticketEdits = portioningPrint.ticketEdits ?? {};
+  portioningPrint = {...portioningPrint, ticketEdits: {...ticketEdits, [key]: {...ticketEdits[key], ...patch}}};
+}
+
+function editPortioningTicketField(el) {
+  const {portioningTicketKey: key, portioningTicketField: field} = el.dataset;
+  if (!el.validity.valid) throw new Error('Ingresá una fecha válida.');
+  const value = field === 'weight' ? numeric(el.value) : el.value;
+  if (field === 'weight' && !value) throw new Error('Ingresá un peso mayor a 0 kg.');
+  updatePortioningTicketEdit(key, {[field]: value});
+}
+
+function refreshPortioningTicketTotal(el) {
+  const coffee = el.closest('tbody');
+  const weights = [...coffee.querySelectorAll('[data-portioning-ticket-field="weight"]')];
+  coffee.querySelector('[data-portioning-ticket-total]').textContent = weights.some(field => field.hasAttribute('aria-invalid'))
+    ? '—' : `${orderKg.format(weights.reduce((sum, field) => sum + numeric(field.value), 0))} kg`;
 }
 
 function printAddRow(columns, id) {
@@ -1430,12 +1493,12 @@ function portioningLabelTable(groups) {
 }
 
 function portioningPrintView() {
-  const tickets = portioningTickets();
+  const tickets = portioningOrderPrintTickets();
   const {minimum, maximum} = portioningPrint;
   let labelTable;
   let hasLabels = false;
   try {
-    const groups = portioningLabels(tickets, portioningPrint);
+    const groups = portioningLabels(portioningTickets(), portioningPrint);
     labelTable = portioningLabelTable(groups);
     hasLabels = groups.some(({labels}) => labels.some(label => label.enabled && portioningLabelReady(label)));
   } catch (err) {
@@ -1446,7 +1509,7 @@ function portioningPrintView() {
     <section class="panel roast-print-panel" aria-labelledby="portioning-tickets-heading">
       <div class="panel-head">
         <h3 id="portioning-tickets-heading">Pedidos</h3>
-        <button id="print-portioning-tickets" class="primary" type="button"${tickets.length ? '' : ' disabled'}>Imprimir pedidos</button>
+        <button id="print-portioning-tickets" class="primary" type="button"${tickets.some(({enabled}) => enabled) ? '' : ' disabled'}>Imprimir pedidos</button>
       </div>
       ${tickets.length ? `<div class="order-print-cards portioning-ticket-cards">${tickets.map(portioningTicketView).join('')}</div>`
         : '<p class="order-list-empty">No hay pedidos con café para imprimir.</p>'}
@@ -1467,6 +1530,8 @@ function portioningPrintView() {
 }
 
 function refreshPortioningPrintButton() {
+  const ordersButton = $('#print-portioning-tickets');
+  if (ordersButton) ordersButton.disabled = ordersButton.dataset.printing === 'true' || hasInvalid() || !$('[data-portioning-ticket-select]:checked');
   const button = $('#print-portioning-labels');
   if (!button) return;
   const limitsChanged = Array.from($('#portioning-limits').elements).some(field =>
@@ -1513,9 +1578,9 @@ function applyPortioningLimits(form) {
 
 async function downloadPortioningPrint(button) {
   const printLabels = button.id === 'print-portioning-labels';
-  const tickets = portioningTickets();
   const date = session.date;
-  const labels = printLabels ? portioningLabels(tickets, portioningPrint).flatMap(({name, labels}) =>
+  const tickets = printLabels ? [] : portioningOrderPrintTickets().filter(({enabled}) => enabled);
+  const labels = printLabels ? portioningLabels(portioningTickets(), portioningPrint).flatMap(({name, labels}) =>
     labels.filter(label => label.enabled && portioningLabelReady(label))
       .map(({coffee, weight}) => ({name, coffee, weight: orderKg.format(weight)}))
   ) : [];
@@ -1523,21 +1588,13 @@ async function downloadPortioningPrint(button) {
   button.dataset.printing = 'true';
   button.disabled = true;
   try {
-    const {createOrdersPdf, createPortioningLabelsPdf} = await import('./print-pdf.mjs');
-    const pdf = printLabels ? await createPortioningLabelsPdf(labels) : await createOrdersPdf({
-      date,
-      title: 'Pedidos de fraccionado',
-      orders: tickets.map(({name, lines}) => ({
-        name,
-        lines: lines.map(({name, quantity}) => ({name, quantity: orderKg.format(quantity), unit: 'kg'})),
-      })),
-    });
+    const {createPortioningOrdersPdf, createPortioningLabelsPdf} = await import('./print-pdf.mjs');
+    const pdf = printLabels ? await createPortioningLabelsPdf(labels) : await createPortioningOrdersPdf(tickets);
     const name = printLabels ? 'etiquetas-fraccionado' : 'pedidos-fraccionado';
     downloadFile(new Blob([pdf], {type: 'application/pdf'}), `${name}-${date}.pdf`);
   } finally {
     delete button.dataset.printing;
-    if (printLabels) refreshPortioningPrintButton();
-    else button.disabled = false;
+    refreshPortioningPrintButton();
   }
 }
 
@@ -2526,12 +2583,18 @@ $('#content').addEventListener('input', e => {
     refreshPortioningPrintButton();
     return;
   }
+  if (el.dataset.portioningTicketField !== undefined) {
+    editContentField(el, () => editPortioningTicketField(el));
+    if (el.dataset.portioningTicketField === 'weight') refreshPortioningTicketTotal(el);
+    refreshPortioningPrintButton();
+    return;
+  }
   if (el.dataset.portioningLabelField !== undefined) {
     editContentField(el, () => editPortioningLabel(el));
     refreshPortioningPrintButton();
     return;
   }
-  if (el.dataset.portioningLabel !== undefined) return;
+  if (el.dataset.portioningLabel !== undefined || el.dataset.portioningTicketSelect !== undefined) return;
   if (el.dataset.wholesaleMap !== undefined) return;
   if (el.dataset.printOrderField !== undefined) {
     editContentField(el, () => editPrintOrderField(el));
@@ -2576,6 +2639,14 @@ $('#content').addEventListener('focusout', e => {
     }
     return;
   }
+  if (el.dataset.portioningTicketField !== undefined) {
+    if (el.value !== el.defaultValue && !el.hasAttribute('aria-invalid')) {
+      if (el.dataset.portioningTicketField === 'weight') el.value = printQuantity(numeric(el.value));
+      el.defaultValue = el.value;
+      save('Impresión de fraccionado guardada');
+    }
+    return;
+  }
   if (el.dataset.labelField !== undefined || el.dataset.productionField !== undefined || el.dataset.portioningLabelField !== undefined) {
     if (el.value !== el.defaultValue && !el.hasAttribute('aria-invalid')) {
       if (el.dataset.portioningLabelField === 'weight') el.value = decimalText(el.value);
@@ -2608,6 +2679,12 @@ $('#content').addEventListener('change', e => {
   }
   if (el.dataset.wholesaleSelect !== undefined) {
     refreshWholesaleSelection();
+    return;
+  }
+  if (el.dataset.portioningTicketSelect !== undefined) {
+    updatePortioningTicketEdit(el.dataset.portioningTicketKey, {enabled: el.checked});
+    refreshPortioningPrintButton();
+    save('Selección de pedidos para imprimir guardada');
     return;
   }
   if (el.dataset.portioningLabel !== undefined) {
@@ -2729,7 +2806,8 @@ $('#content').addEventListener('keydown', e => {
     return;
   }
   const el = e.target;
-  if (e.key === 'Enter' && (el.dataset.roastBatches !== undefined || el.dataset.lotField === 'number')) {
+  if (e.key === 'Enter' && (el.dataset.roastBatches !== undefined || el.dataset.lotField === 'number' ||
+    el.dataset.portioningTicketField !== undefined)) {
     e.preventDefault();
     el.blur();
     return;
@@ -3877,7 +3955,7 @@ $('#restart-production').onclick = () => {
 
 window.addEventListener('beforeunload', e => {
   const cell = document.activeElement;
-  const fieldEdit = cell?.matches('#content :is(input[data-row], [data-print-order-field], [data-roast-batches], [data-lot-field], [data-stock-field])') &&
+  const fieldEdit = cell?.matches('#content :is(input[data-row], [data-print-order-field], [data-portioning-ticket-field], [data-roast-batches], [data-lot-field], [data-stock-field])') &&
     cell.value !== cell.defaultValue;
   if (dirty || fieldEdit || hasInvalid() || pendingSaves || saveError) {
     e.preventDefault();

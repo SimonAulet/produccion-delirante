@@ -159,6 +159,65 @@ export async function createOrdersPdf({date, orders, title = 'Pedidos'}) {
   return pdf.save();
 }
 
+export async function createPortioningOrdersPdf(orders) {
+  const {pdf, bold, regular} = await ticketPdf('Pedidos de fraccionado');
+  const contentWidth = mm(ticketRight - ticketLeft);
+  const spacing = mm(1.5);
+  const dateWidth = mm(17);
+  const lotLeft = ticketLeft + 3;
+  const kilos = new Intl.NumberFormat('es-AR', {maximumSignificantDigits: 12});
+  const normalSize = 9;
+  const weightText = weight => `${kilos.format(weight)}\u00a0kg`;
+  function cell(text, font, width) {
+    const measured = font.widthOfTextAtSize(text, normalSize);
+    const size = measured > width ? Math.max(7, normalSize * width / measured) : normalSize;
+    const fits = measured * size / normalSize <= width + 1e-6;
+    return {font, size, lines: fits ? [text] : ticketLines(text, font, size, width)};
+  }
+
+  for (const {name, date, lines} of orders) {
+    const heading = ticketLines(name, bold, 15, contentWidth);
+    const offset = Math.max(0, heading.length - 1) * 6;
+    const frameTop = 20 + offset;
+    const weightWidth = Math.min(mm(18), lines.flatMap(({lots}) => lots).reduce((width, {weight}) =>
+      Math.max(width, bold.widthOfTextAtSize(weightText(weight), normalSize)), mm(10)));
+    const dateLeft = ticketRight - (weightWidth + spacing + dateWidth) / mm(1);
+    const lotWidth = mm(dateLeft - lotLeft) - spacing;
+    let nextRow = frameTop + 5.5;
+    const groups = lines.map(({name, lots}) => {
+      const top = nextRow;
+      const total = weightText(lots.reduce((sum, {weight}) => sum + weight, 0));
+      const names = ticketLines(name, bold, 12, contentWidth - bold.widthOfTextAtSize(total, 12) - spacing);
+      nextRow += 5 + 4.4 * (Math.max(1, names.length) - 1);
+      const rows = lots.map(({date, number, weight}) => {
+        const cells = [
+          {...cell(`L:\u00a0${number || '-'}`, regular, lotWidth), x: lotLeft},
+          {...cell(date ? date.split('-').reverse().join('/') : '-', regular, dateWidth), x: dateLeft},
+          {...cell(weightText(weight), regular, weightWidth), x: ticketRight, align: 1},
+        ];
+        const top = nextRow;
+        nextRow += 4.5 + 3.6 * (Math.max(...cells.map(({lines}) => lines.length)) - 1);
+        return {cells, top};
+      });
+      nextRow += 2.5;
+      return {names, total, top, rows};
+    });
+    const page = addTicketPage(pdf, nextRow, frameTop);
+    heading.forEach((line, index) => ticketText(page, line, bold, 15, ticketWidth / 2, 9 + index * 6, 0.5));
+    if (date) ticketText(page, ticketDate(date), regular, 11, ticketLeft, 16 + offset);
+    for (const {names, total, top, rows} of groups) {
+      names.forEach((line, index) => ticketText(page, line, bold, 12, ticketLeft, top + index * 4.4));
+      ticketText(page, total, bold, 12, ticketRight, top, 1);
+      for (const row of rows) {
+        for (const {x, align, font, size, lines} of row.cells) {
+          lines.forEach((line, index) => ticketText(page, line, font, size, x, row.top + index * 3.6, align));
+        }
+      }
+    }
+  }
+  return pdf.save();
+}
+
 export async function createRoastProductionPdf({date, lot, rows}) {
   const {pdf, bold, regular} = await ticketPdf('Producción a realizar');
   const contentWidth = mm(ticketRight - ticketLeft);

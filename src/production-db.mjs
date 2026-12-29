@@ -1,5 +1,5 @@
 import {
-  allocateFraccionado, generateRoasterStockOrder, productLots, rebuildOrderGrid, restorePlanning, undatedCurrentStock,
+  allocateFraccionado, generateRoasterStockOrder, portioningProductionLot, productLots, rebuildOrderGrid, restorePlanning, undatedCurrentStock,
 } from './model.mjs';
 
 export const sessionFields = 'id, fecha AS date, inicio AS openedAt, cierre AS closedAt, revision, registros_preparados AS prepared, planificacion AS snapshot';
@@ -209,10 +209,7 @@ function portioningRows(orders, {allocation, byProduct}, date, resolve) {
     if (!order) continue;
     for (const line of ticket.lines) {
       const source = byProduct.get(line.id).lot;
-      const blend = blends.get(line.id);
-      const prepared = blend?.rows.filter(row => row.weight > 0);
-      const today = prepared?.length === 1 ? prepared[0]
-        : prepared?.length > 1 ? {} : {...source, date: source.date || date};
+      const today = portioningProductionLot(source, blends.get(line.id), date);
       const pending = order.lines.filter(entry => entry.ingredientId === line.id)
         .map(entry => ({...entry, left: entry.quantity}));
       const assign = (lot, unit, quantity) => {
